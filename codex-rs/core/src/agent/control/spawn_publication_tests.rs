@@ -14,6 +14,7 @@ use opentelemetry_sdk::trace::InMemorySpanExporter;
 use opentelemetry_sdk::trace::SdkTracerProvider;
 use pretty_assertions::assert_eq;
 use tracing::Instrument;
+use tracing::instrument::WithSubscriber;
 use tracing_subscriber::layer::SubscriberExt;
 
 #[derive(Clone, Copy)]
@@ -271,11 +272,12 @@ async fn failed_spawn_edge_publication_cleanup() {
     let subscriber = tracing_subscriber::registry()
         .with(tracing_opentelemetry::layer().with_tracer(provider.tracer("spawn-publication")));
     // The test driver owns the subscriber. The separate Tokio worker must receive it from Core.
-    let _subscriber = tracing::subscriber::set_default(subscriber);
     // Keep parallel tests from caching disabled interest when a callsite is first registered.
-    let _parallel_dispatch = tracing::Dispatch::new(
-        tracing_subscriber::registry().with(tracing_subscriber::filter::LevelFilter::OFF),
-    );
+    let _parallel_dispatch = tracing::Dispatch::new(tracing::subscriber::NoSubscriber::default());
+    let dispatch = tracing::Dispatch::new(subscriber);
+    let caller_span = tracing::dispatcher::with_default(&dispatch, || {
+        tracing::info_span!("test_spawn_publication")
+    });
     let error = spawn_publication_child(
         &harness,
         parent,
@@ -285,7 +287,8 @@ async fn failed_spawn_edge_publication_cleanup() {
             ..Default::default()
         },
     )
-    .instrument(tracing::info_span!("test_spawn_publication"))
+    .with_subscriber(dispatch)
+    .instrument(caller_span)
     .await
     .expect_err("lost commit acknowledgement rejects spawn");
     assert_eq!(
@@ -295,7 +298,20 @@ async fn failed_spawn_edge_publication_cleanup() {
     assert_publication_closed(&harness, &graph, parent).await;
 
     let spans = exporter.get_finished_spans().expect("exported spawn spans");
-    let span = |name| spans.iter().find(|span| span.name == name).expect(name);
+    let span = |name| {
+        spans
+            .iter()
+            .find(|span| span.name == name)
+            .unwrap_or_else(|| {
+                panic!(
+                    "missing span {name}; exported spans: {:?}",
+                    spans
+                        .iter()
+                        .map(|span| span.name.as_ref())
+                        .collect::<Vec<_>>()
+                )
+            })
+    };
     let caller = span("test_spawn_publication");
     let fork = span("agent.spawn.prepare_forked_history");
     let upsert = span("agent.spawn.upsert_thread_spawn_edge");

@@ -98,6 +98,7 @@ use codex_history::ResponseItemEnvelope;
 use codex_hooks::SamplingKind;
 use codex_login::CodexAuth;
 use codex_model_provider::RemoteCompactionSupport;
+use codex_protocol::ResponseItemId;
 use codex_protocol::config_types::AutoCompactTokenLimitScope;
 use codex_protocol::config_types::ModeKind;
 use codex_protocol::config_types::ServiceTier;
@@ -3430,7 +3431,7 @@ async fn try_run_sampling_request(
                         .insert(codex_api::ResponseId(response_id));
                 }
             }
-            ResponseEvent::OutputItemDone(item) => {
+            ResponseEvent::OutputItemDone(mut item) => {
                 between_items = true;
                 // Serving emits one final value immediately before this item's completion.
                 // After this handoff, the invocation/cell owns it independently of the stream.
@@ -3438,6 +3439,14 @@ async fn try_run_sampling_request(
                     .take()
                     .filter(|value| item.id().is_some_and(|id| id.as_str() == value.item_id))
                     .map(|value| value.requires_review);
+                let wait_for_mcp_tool_completion =
+                    tool_runtime.waits_for_mcp_tool_completion(&item);
+                if item.id().is_none_or(|id| id.is_empty())
+                    && let Some(ActiveItem::Streaming(active_item)) = &active_item
+                {
+                    item.set_id(Some(ResponseItemId::from_server(active_item.id())));
+                }
+                sess.assign_missing_response_item_id(&mut item);
                 sess.reserve_assistant_message_order(&turn_context, &item)
                     .await;
                 if analytics_tool_call_ids.len() < MAX_ANALYTICS_TOOL_CALL_IDS_PER_RESPONSE {
@@ -3555,6 +3564,13 @@ async fn try_run_sampling_request(
                 };
                 if let Some(tool) = output_result.tool_future {
                     in_flight.push_back(tool);
+                    if wait_for_mcp_tool_completion {
+                        break Ok(SamplingRequestResult {
+                            needs_follow_up: true,
+                            mailbox_preempted: false,
+                            last_agent_message,
+                        });
+                    }
                 }
                 if let Some(agent_message) = output_result.last_agent_message {
                     last_agent_message.record(agent_message);

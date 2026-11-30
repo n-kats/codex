@@ -49,7 +49,7 @@ async fn initialized_mcp(codex_home: &TempDir) -> Result<TestAppServer> {
     TestAppServer::builder()
         .with_codex_home(codex_home.path())
         .without_auto_env()
-        .build_initialized_with_timeout(DEFAULT_READ_TIMEOUT)
+        .build_initialized()
         .await
 }
 
@@ -241,7 +241,7 @@ async fn test_fuzzy_file_search_sorts_and_includes_indices() -> Result<()> {
     let mut mcp = TestAppServer::builder()
         .with_codex_home(codex_home.path())
         .without_auto_env()
-        .build_initialized_with_timeout(DEFAULT_READ_TIMEOUT)
+        .build_initialized()
         .await?;
 
     let root_path = root.path().to_string_lossy().to_string();
@@ -311,7 +311,7 @@ async fn test_fuzzy_file_search_accepts_cancellation_token() -> Result<()> {
     let mut mcp = TestAppServer::builder()
         .with_codex_home(codex_home.path())
         .without_auto_env()
-        .build_initialized_with_timeout(DEFAULT_READ_TIMEOUT)
+        .build_initialized()
         .await?;
 
     let root_path = root.path().to_string_lossy().to_string();

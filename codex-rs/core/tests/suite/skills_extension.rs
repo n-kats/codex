@@ -114,6 +114,7 @@ use core_test_support::test_codex::test_codex;
 use core_test_support::test_codex::test_env;
 use core_test_support::test_codex::turn_permission_fields;
 use core_test_support::wait_for_event;
+use core_test_support::wait_for_event_with_timeout;
 use core_test_support::wait_for_mcp_server;
 use opentelemetry_sdk::metrics::data::AggregatedMetrics;
 use opentelemetry_sdk::metrics::data::MetricData;
@@ -400,6 +401,10 @@ async fn wait_for_analytics_events(
 }
 
 fn configure_catalog_test(config: &mut Config) {
+    // This suite asserts the warnings emitted by the skills extension. Keep
+    // unrelated startup warnings, including custom user-shell defaults, out
+    // of those exact warning comparisons.
+    config.startup_warnings.clear();
     config.include_skill_instructions = true;
     config
         .features
@@ -2196,12 +2201,16 @@ async fn executor_skill_tool_reads_references_under_current_permissions(
         }]))
         .await?;
     if matches!(read, ExecutorReferenceRead::Granted) {
-        let event = wait_for_event(&thread.thread, |event| {
-            matches!(
-                event,
-                EventMsg::RequestPermissions(_) | EventMsg::TurnComplete(_)
-            )
-        })
+        let event = wait_for_event_with_timeout(
+            &thread.thread,
+            |event| {
+                matches!(
+                    event,
+                    EventMsg::RequestPermissions(_) | EventMsg::TurnComplete(_)
+                )
+            },
+            tokio::time::Duration::from_secs(30),
+        )
         .await;
         let EventMsg::RequestPermissions(request) = event else {
             panic!("expected request_permissions before completion: {event:?}");
@@ -3845,7 +3854,8 @@ async fn production_turn_keeps_rebalanced_catalogs_stable_after_compaction_and_r
         .lines()
         .filter(|line| line.starts_with("- exec-"))
         .collect::<Vec<_>>();
-    assert_ne!(expected_line, ready_line);
+    // A smaller catalog budget can leave a truncated cloud line unchanged.
+    assert_ne!(first_developer_text, ready_developer_text);
     assert!(
         EXECUTOR_CATALOG
             .iter()

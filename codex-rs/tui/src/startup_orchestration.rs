@@ -312,6 +312,7 @@ pub(super) async fn run_main_inner(
             err
         }
     })?;
+    #[cfg(feature = "cloud")]
     let resolution = if std::io::stdin().is_terminal() && std::io::stdout().is_terminal() {
         codex_cloud_config::ensure_config_server_login(
             embedded_network_policy.bind_bootstrap_auth(bootstrap_auth_config(
@@ -328,6 +329,8 @@ pub(super) async fn run_main_inner(
     } else {
         None
     };
+    #[cfg(not(feature = "cloud"))]
+    let resolution = None;
     // Keep normal terminal signals available until local configuration is ready. Once raw
     // mode begins, StartupDraft immediately takes ownership of input.
     let (initialized_terminal, terminal_restore_guard) = tokio::task::spawn_blocking(|| {
@@ -528,10 +531,10 @@ pub(super) async fn run_main_inner(
         LocalSettings::from_layers(&config.codex_home, &config.config_layer_stack)?;
     startup_draft.apply_settings(&local_settings, config.cwd.as_path());
 
-    let mut cloud_config_bundle = if workload_identity_selected {
-        cloud_config_bundle
-    } else {
-        startup_draft
+    let mut cloud_config_bundle = cloud_config_bundle;
+    #[cfg(feature = "cloud")]
+    if !workload_identity_selected {
+        cloud_config_bundle = startup_draft
             .run_until(managed_config_bundle_loader_for_storage(
                 embedded_network_policy.bind_bootstrap_auth(
                     app_server_target.auth_config_for_cloud_loader(config.auth_config()),
@@ -540,8 +543,8 @@ pub(super) async fn run_main_inner(
                 /*enable_codex_api_key_env*/ false,
                 cloud_config_bundle.config_server_resolution(),
             ))
-            .await??
-    };
+            .await??;
+    }
     let managed_worktree = if cli.shared.worktree {
         let (destination, bundle, worktree) = startup_draft
             .run_until(worktree_startup::prepare(

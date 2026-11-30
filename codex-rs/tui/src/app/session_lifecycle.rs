@@ -756,12 +756,15 @@ impl App {
             && self.primary_thread_id == Some(thread_id)
             && self.active_side_parent_thread_id() == Some(thread_id)
             && !self.should_attach_live_thread_for_selection(thread_id);
-        if !(known_side
-            || live_parent
-            || self
+        let live_available = if known_side || live_parent {
+            true
+        } else {
+            let available = self
                 .refresh_agent_picker_thread_liveness(app_server, thread_id)
-                .await)
-        {
+                .await;
+            available
+        };
+        if !live_available {
             self.add_agents_overview_error(format!(
                 "Agent thread {thread_id} is no longer available."
             ));

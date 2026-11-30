@@ -85,7 +85,8 @@ async fn selected_plugin_mcp_startup_respects_explicit_mentions(
 ) -> Result<()> {
     let explicitly_mentioned = !matches!(mention, PluginMention::Unmentioned);
     let responses_server = responses::start_mock_server().await;
-    let fixture = selected_capability_fixture(&responses_server.uri(), &responses_server.uri())?;
+    let mut fixture =
+        selected_capability_fixture(&responses_server.uri(), &responses_server.uri())?;
     mount_analytics_capture(&responses_server, fixture.codex_home.path()).await?;
     let config_path = fixture.codex_home.path().join("config.toml");
     let config = std::fs::read_to_string(&config_path)?.replace(
@@ -112,8 +113,9 @@ async fn selected_plugin_mcp_startup_respects_explicit_mentions(
         fixture.environment_cwd.clone(),
     )
     .await?;
-    let (mut exec_server, exec_server_url) = spawn_exec_server(fixture.codex_home.path()).await?;
-    add_environment(&mut app_server, &exec_server_url).await?;
+    let mut exec_server =
+        spawn_exec_server(fixture.codex_home.path(), &mut fixture.exec_server_url).await?;
+    add_environment(&mut app_server, &fixture.exec_server_url).await?;
 
     let text_input = |text| UserInput::Text {
         text,
@@ -225,7 +227,7 @@ async fn managed_plugins_requirement_disables_selected_executor_plugin_capabilit
         Duration::ZERO,
     )
     .await?;
-    let fixture = selected_capability_fixture(&responses_server.uri(), &apps_url)?;
+    let mut fixture = selected_capability_fixture(&responses_server.uri(), &apps_url)?;
     let config_path = fixture.codex_home.path().join("config.toml");
     let config = std::fs::read_to_string(&config_path)?.replace(
         "executor_capability_discovery = true",
@@ -258,8 +260,9 @@ async fn managed_plugins_requirement_disables_selected_executor_plugin_capabilit
         fixture.environment_cwd.clone(),
     )
     .await?;
-    let (mut exec_server, exec_server_url) = spawn_exec_server(fixture.codex_home.path()).await?;
-    add_environment(&mut app_server, &exec_server_url).await?;
+    let mut exec_server =
+        spawn_exec_server(fixture.codex_home.path(), &mut fixture.exec_server_url).await?;
+    add_environment(&mut app_server, &fixture.exec_server_url).await?;
 
     run_turn(
         &mut app_server,
@@ -308,7 +311,7 @@ async fn selected_capability_stack_tracks_environment_selection_and_resume() -> 
         Duration::ZERO,
     )
     .await?;
-    let fixture = selected_capability_fixture(&responses_server.uri(), &apps_url)?;
+    let mut fixture = selected_capability_fixture(&responses_server.uri(), &apps_url)?;
 
     let response_mock = responses::mount_sse_sequence(
         &responses_server,
@@ -384,8 +387,9 @@ async fn selected_capability_stack_tracks_environment_selection_and_resume() -> 
     let initial_requests = response_mock.requests();
     assert_selected_capabilities_absent(&initial_requests[0]);
 
-    let (mut exec_server, exec_server_url) = spawn_exec_server(fixture.codex_home.path()).await?;
-    add_environment(&mut app_server, &exec_server_url).await?;
+    let mut exec_server =
+        spawn_exec_server(fixture.codex_home.path(), &mut fixture.exec_server_url).await?;
+    add_environment(&mut app_server, &fixture.exec_server_url).await?;
 
     // The next turn selects the executor; its server mention waits for MCP startup.
     run_turn(
@@ -449,8 +453,9 @@ async fn selected_capability_stack_tracks_environment_selection_and_resume() -> 
             .is_some_and(|text| text.contains(NO_SELECTED_SKILLS_MESSAGE))
     );
 
-    let (mut exec_server, exec_server_url) = spawn_exec_server(fixture.codex_home.path()).await?;
-    add_environment(&mut app_server, &exec_server_url).await?;
+    exec_server =
+        spawn_exec_server(fixture.codex_home.path(), &mut fixture.exec_server_url).await?;
+    add_environment(&mut app_server, &fixture.exec_server_url).await?;
 
     run_turn(
         &mut app_server,
@@ -505,7 +510,7 @@ struct SelectedCapabilityFixture {
     codex_home: TempDir,
     _plugin: TempDir,
     pid_file: std::path::PathBuf,
-    _unavailable_executor: std::net::TcpListener,
+    exec_server_url: String,
     selected_root: SelectedCapabilityRoot,
     environment_cwd: AbsolutePathBuf,
 }
@@ -557,10 +562,9 @@ fn selected_capability_fixture(
         AuthCredentialsStoreMode::File,
     )?;
 
-    // Keep this endpoint unavailable for WebSocket handshakes, including after app-server restarts.
-    // Each live executor binds its own ephemeral port and replaces the same environment ID.
-    let listener = std::net::TcpListener::bind("127.0.0.1:0")?;
-    let exec_server_url = format!("ws://{}", listener.local_addr()?);
+    // Port zero keeps the initially configured environment unavailable. Each exec-server
+    // startup replaces it with the actual dynamically assigned URL before environment/add.
+    let exec_server_url = "ws://127.0.0.1:0".to_string();
     std::fs::write(
         codex_home.path().join("environments.toml"),
         format!(
@@ -625,7 +629,7 @@ fn selected_capability_fixture(
         codex_home,
         _plugin: plugin,
         pid_file,
-        _unavailable_executor: listener,
+        exec_server_url,
         selected_root,
         environment_cwd,
     })
@@ -823,9 +827,10 @@ async fn add_environment(app_server: &mut TestAppServer, exec_server_url: &str) 
     Ok(())
 }
 
-async fn spawn_exec_server(codex_home: &std::path::Path) -> Result<(Child, String)> {
+async fn spawn_exec_server(codex_home: &std::path::Path, url: &mut String) -> Result<Child> {
+    *url = "ws://127.0.0.1:0".to_string();
     let mut child = Command::new(codex_utils_cargo_bin::cargo_bin("codex")?)
-        .args(["exec-server", "--listen", "ws://127.0.0.1:0"])
+        .args(["exec-server", "--listen", url.as_str()])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::inherit())
@@ -844,7 +849,8 @@ async fn spawn_exec_server(codex_home: &std::path::Path) -> Result<(Child, Strin
             .context("timed out waiting for exec-server URL")??
             .context("exec-server exited before printing its URL")?;
         if line.starts_with("ws://") {
-            return Ok((child, line));
+            *url = line;
+            return Ok(child);
         }
     }
 }

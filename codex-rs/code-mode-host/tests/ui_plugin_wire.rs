@@ -10,8 +10,19 @@ use futures::StreamExt;
 use pretty_assertions::assert_eq;
 use serde_json::json;
 
+// Each test starts its own sandboxed V8 process with a 100 ms execution budget.
+// Keep concurrent test processes from starving one another during isolate startup.
+static UI_PLUGIN_WIRE_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn serialize_v8_child_test() -> std::sync::MutexGuard<'static, ()> {
+    UI_PLUGIN_WIRE_TEST_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 #[tokio::test]
 async fn child_initializes_invokes_and_closes_an_isolate() -> anyhow::Result<()> {
+    let _serial = serialize_v8_child_test();
     let program = codex_utils_cargo_bin::cargo_bin("codex-code-mode-host")?;
     let mut child =
         PluginProcess::spawn(&program, &tokio_util::sync::CancellationToken::new()).await?;
@@ -57,6 +68,7 @@ async fn receive(child: &mut PluginProcess) -> anyhow::Result<(u64, serde_json::
 
 #[tokio::test]
 async fn promise_errors_close_the_isolate_in_both_return_modes() -> anyhow::Result<()> {
+    let _serial = serialize_v8_child_test();
     let program = codex_utils_cargo_bin::cargo_bin("codex-code-mode-host")?;
     let mut child =
         PluginProcess::spawn(&program, &tokio_util::sync::CancellationToken::new()).await?;
@@ -114,6 +126,7 @@ async fn promise_errors_close_the_isolate_in_both_return_modes() -> anyhow::Resu
 
 #[tokio::test]
 async fn cancellation_closes_an_isolate_with_pending_work() -> anyhow::Result<()> {
+    let _serial = serialize_v8_child_test();
     let program = codex_utils_cargo_bin::cargo_bin("codex-code-mode-host")?;
     let mut child =
         PluginProcess::spawn(&program, &tokio_util::sync::CancellationToken::new()).await?;
@@ -150,6 +163,7 @@ async fn cancellation_closes_an_isolate_with_pending_work() -> anyhow::Result<()
 
 #[tokio::test]
 async fn sync_dispatch_settles_pending_invocations() -> anyhow::Result<()> {
+    let _serial = serialize_v8_child_test();
     let program = codex_utils_cargo_bin::cargo_bin("codex-code-mode-host")?;
     let mut child =
         PluginProcess::spawn(&program, &tokio_util::sync::CancellationToken::new()).await?;
@@ -219,6 +233,7 @@ async fn sync_dispatch_settles_pending_invocations() -> anyhow::Result<()> {
 
 #[tokio::test]
 async fn syntax_and_execution_failures_preserve_bounded_script_errors() -> anyhow::Result<()> {
+    let _serial = serialize_v8_child_test();
     let program = codex_utils_cargo_bin::cargo_bin("codex-code-mode-host")?;
     let mut child =
         PluginProcess::spawn(&program, &tokio_util::sync::CancellationToken::new()).await?;
@@ -278,6 +293,7 @@ async fn syntax_and_execution_failures_preserve_bounded_script_errors() -> anyho
 
 #[tokio::test]
 async fn loading_restrictions_close_the_isolate() -> anyhow::Result<()> {
+    let _serial = serialize_v8_child_test();
     let program = codex_utils_cargo_bin::cargo_bin("codex-code-mode-host")?;
     let mut child =
         PluginProcess::spawn(&program, &tokio_util::sync::CancellationToken::new()).await?;
@@ -357,6 +373,7 @@ async fn loading_restrictions_close_the_isolate() -> anyhow::Result<()> {
 
 #[tokio::test]
 async fn isolate_failures_do_not_affect_healthy_peers() -> anyhow::Result<()> {
+    let _serial = serialize_v8_child_test();
     const HEALTHY: u64 = 1;
     const REJECTING: u64 = 2;
     const LOOPING: u64 = 3;
@@ -478,12 +495,14 @@ async fn isolate_failures_do_not_affect_healthy_peers() -> anyhow::Result<()> {
 
 #[tokio::test]
 async fn closed_instance_can_be_replaced_at_capacity() -> anyhow::Result<()> {
+    let _serial = serialize_v8_child_test();
     let program = codex_utils_cargo_bin::cargo_bin("codex-code-mode-host")?;
     let mut child =
         PluginProcess::spawn(&program, &tokio_util::sync::CancellationToken::new()).await?;
     let result = async {
         let limit = codex_plugin_host::MAX_INSTANCES as u64;
-        let initialize = json!({"type":"initialize", "source":"export default () => 'ok'"});
+        // This test only exercises instance-capacity bookkeeping, not module exports.
+        let initialize = json!({"type":"initialize", "source":""});
         for instance in 0..limit {
             send(&mut child, instance, initialize.clone()).await?;
             assert_eq!(

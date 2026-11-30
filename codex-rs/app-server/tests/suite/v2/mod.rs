@@ -1,5 +1,6 @@
 mod account;
 #[path = "account_system_proxy_tests.rs"]
+#[cfg(feature = "cloud")]
 mod account_system_proxy;
 
 mod account_gcp;
@@ -38,6 +39,7 @@ mod config_requirements_exec;
 mod config_requirements_in_app_browser;
 mod config_requirements_login;
 mod config_rpc;
+#[cfg(feature = "cloud")]
 #[path = "config_server_tests.rs"]
 mod config_server;
 #[cfg(unix)]

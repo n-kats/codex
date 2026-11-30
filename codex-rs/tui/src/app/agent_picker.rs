@@ -80,6 +80,31 @@ impl App {
         }
     }
 
+    pub(super) fn handle_agent_picker_threads_loaded(
+        &mut self,
+        tui: &mut tui::Tui,
+        app_server: &mut AppServerSession,
+        primary_thread_id: ThreadId,
+        request_id: Uuid,
+        result: Result<AgentPickerThreadRefresh, String>,
+    ) {
+        if let Some(link) = self.apply_agent_picker_thread_refresh(
+            app_server,
+            primary_thread_id,
+            request_id,
+            result,
+        ) {
+            if self.sidebar_agent_link_root(tui, link.source) != Some(primary_thread_id) {
+                return;
+            }
+            self.app_event_tx.send(AppEvent::OpenSidebarAgent {
+                backend: link.backend,
+                source: link.source,
+                agent: link.agent,
+            });
+        }
+    }
+
     pub(super) fn refresh_agent_picker_threads(
         &mut self,
         app_server: &AppServerSession,

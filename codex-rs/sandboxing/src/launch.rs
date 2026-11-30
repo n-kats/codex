@@ -141,8 +141,14 @@ impl WrappedSandboxCommand {
     pub fn shell_snapshot_replay_mut(
         &mut self,
         expected: &[String],
+        startup_args: &[&str],
     ) -> Option<(&mut String, &mut String, &mut HashMap<String, String>)> {
         let index = self.shell_script_index(expected)?;
+        self.request.command.splice(
+            index - 1..index - 1,
+            startup_args.iter().map(|arg| (*arg).to_string()),
+        );
+        let index = index + startup_args.len();
         let [flag, script] = self.request.command[index - 1..].first_chunk_mut()?;
         Some((flag, script, &mut self.request.env))
     }

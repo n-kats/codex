@@ -355,6 +355,10 @@ impl McpServerView {
                     });
                 }
                 tool.supports_parallel_tool_calls = self.metadata.supports_parallel_tool_calls;
+                tool.wait_for_mcp_tool_completion = self
+                    .metadata
+                    .wait_for_mcp_tool_completion
+                    .contains(&tool.tool.name.to_string());
                 tool.server_origin = self
                     .metadata
                     .origin

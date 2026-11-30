@@ -85,6 +85,7 @@ use core_test_support::test_codex::local_selections;
 use core_test_support::test_codex::test_codex;
 use core_test_support::wait_for_event;
 use core_test_support::wait_for_event_match;
+use core_test_support::wait_for_event_with_timeout;
 use core_test_support::wait_for_mcp_server;
 use pretty_assertions::assert_eq;
 use serde_json::Value;
@@ -3636,9 +3637,11 @@ text(await tools.exec_command({
     // The review has reached its backend before A is allowed to finish.
     streaming.wait_for_request_count(/*count*/ 2).await;
     finish_a.send(()).unwrap();
-    wait_for_event(&test.codex, |event| {
-        matches!(event, EventMsg::TurnComplete(_))
-    })
+    wait_for_event_with_timeout(
+        &test.codex,
+        |event| matches!(event, EventMsg::TurnComplete(_)),
+        Duration::from_secs(60),
+    )
     .await;
     let requests = streaming.requests().await;
     let yielded: Value = serde_json::from_slice(&requests[2])?;
@@ -3670,9 +3673,11 @@ text(await tools.exec_command({
     // B is active while the same review is still blocked on its response gate.
     streaming.wait_for_request_count(/*count*/ 4).await;
     finish_review.send(()).unwrap();
-    wait_for_event(&test.codex, |event| {
-        matches!(event, EventMsg::TurnComplete(_))
-    })
+    wait_for_event_with_timeout(
+        &test.codex,
+        |event| matches!(event, EventMsg::TurnComplete(_)),
+        Duration::from_secs(60),
+    )
     .await;
     test.codex.shutdown_and_wait().await?;
     let samples = guardian_blocking_samples(&metrics, "model")?;

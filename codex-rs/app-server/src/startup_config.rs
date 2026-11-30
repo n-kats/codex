@@ -1,7 +1,8 @@
 //! Early policy discovery and configuration-server sign-in. Never initializes environments, thread storage, or plugins.
 
+#[cfg(feature = "cloud")]
 mod oauth;
-#[cfg(test)]
+#[cfg(all(test, feature = "cloud"))]
 mod oauth_tests;
 
 use crate::config_manager::ConfigManager;
@@ -78,7 +79,15 @@ pub async fn print_startup_config(
     );
     if startup.startup_oauth {
         let manager = manager.map_err(|error| io::Error::other(error.message))?;
+        #[cfg(feature = "cloud")]
         return oauth::serve(manager, tokio::io::stdin(), tokio::io::stdout()).await;
+        #[cfg(not(feature = "cloud"))]
+        {
+            let _ = manager;
+            return Err(io::Error::other(
+                "startup OAuth requires the app-server cloud feature",
+            ));
+        }
     }
     let result = match manager {
         Ok(manager) => {

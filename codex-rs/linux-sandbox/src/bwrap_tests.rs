@@ -20,6 +20,22 @@ fn default_unreadable_glob_scan_has_no_depth_cap() {
 }
 
 #[test]
+fn dev_fd_mask_path_preserves_descriptor_suffix() {
+    assert_eq!(
+        bwrap_mask_path(Path::new("/dev/fd")),
+        PathBuf::from("/proc/self/fd")
+    );
+    assert_eq!(
+        bwrap_mask_path(Path::new("/dev/fd/3")),
+        PathBuf::from("/proc/self/fd/3")
+    );
+    assert_eq!(
+        bwrap_mask_path(Path::new("/dev/fd-extra")),
+        PathBuf::from("/dev/fd-extra")
+    );
+}
+
+#[test]
 fn pid_inheritance_and_legacy_proc_modes_read_only() {
     assert_pid_namespace_args(&PermissionProfile::read_only().file_system_sandbox_policy());
 }

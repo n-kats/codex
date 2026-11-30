@@ -1,5 +1,6 @@
 use codex_app_server_protocol::ModelProviderError;
 use codex_arg0::Arg0DispatchPaths;
+#[cfg(feature = "cloud")]
 use codex_cloud_config::managed_config_bundle_loader;
 use codex_config::CloudConfigBundleLoader;
 use codex_config::ConfigLayerStack;
@@ -124,6 +125,7 @@ impl ConfigManager {
     }
 
     /// Isolate each startup read from the previous loader's cached auth error and network policy.
+    #[cfg(feature = "cloud")]
     pub(crate) fn startup_probe(&self) -> Self {
         Self::new(
             self.codex_home.clone(),
@@ -232,7 +234,7 @@ impl ConfigManager {
         &self,
         auth_manager: Arc<AuthManager>,
         config: &Config,
-        previous: Option<&ConfigServerResolution>,
+        _previous: Option<&ConfigServerResolution>,
     ) {
         // Keep config-server settings and their refresh worker when only
         // ChatGPT/API-key credentials change.
@@ -244,6 +246,7 @@ impl ConfigManager {
             self.revoke_mcp_ema();
             return;
         }
+        #[cfg(feature = "cloud")]
         let loader = managed_config_bundle_loader(
             auth_manager,
             config.chatgpt_base_url.clone(),
@@ -252,9 +255,15 @@ impl ConfigManager {
                 .http_client_factory()
                 .with_network_policy(self.local_network_policy.policy()),
             config.config_layer_stack.requirements_toml(),
-            previous,
+            _previous,
         )
         .await;
+        #[cfg(not(feature = "cloud"))]
+        let loader = {
+            let _ = auth_manager;
+            let _ = config;
+            CloudConfigBundleLoader::default()
+        };
         if let Ok(mut guard) = self.cloud_config_bundle.write() {
             guard.retire_ema_policy();
             *guard = loader;

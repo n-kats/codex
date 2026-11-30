@@ -51,6 +51,23 @@ pub struct ToolPreload {
     pub source: &'static str,
 }
 
+fn yield_timeout(yield_time_ms: u64) -> Duration {
+    let yield_time = Duration::from_millis(yield_time_ms);
+    if yield_time >= MIN_YIELD_TIME_FOR_GRACE {
+        yield_time.saturating_add(YIELD_GRACE_PERIOD)
+    } else {
+        yield_time
+    }
+}
+
+fn observe_mode(yield_time_ms: u64, timeout: Duration) -> runtime::ObserveMode {
+    if yield_time_ms == u64::MAX {
+        runtime::ObserveMode::UntilCompletion
+    } else {
+        runtime::ObserveMode::YieldAfter(timeout)
+    }
+}
+
 pub struct InProcessCodeModeSession {
     runtime: SessionRuntime,
     catalog: Mutex<(u64, runtime::ToolCatalog)>,
@@ -170,12 +187,12 @@ impl InProcessCodeModeSession {
         let yield_time_ms = request.yield_time_ms.unwrap_or(DEFAULT_EXEC_YIELD_TIME_MS);
         let max_output_tokens = request.max_output_tokens;
         let output_truncation = self.options.output_truncation;
+        let observe_mode = observe_mode(yield_time_ms, self.resolve_yield_timeout(yield_time_ms));
         let started = self
             .runtime
             .execute(
                 self.runtime_request(request, catalog_revision)?,
-                runtime::ObserveMode::YieldAfter(self.resolve_yield_timeout(yield_time_ms))
-                    .with_yield_signal(preempt.unwrap_or_default()),
+                observe_mode.with_yield_signal(preempt.unwrap_or_default()),
                 Arc::new(ProtocolDelegate { delegate }),
             )
             .await
@@ -344,12 +361,7 @@ impl InProcessCodeModeSession {
     }
 
     fn resolve_yield_timeout(&self, yield_time_ms: u64) -> Duration {
-        let yield_time = Duration::from_millis(yield_time_ms);
-        let timeout = if yield_time >= MIN_YIELD_TIME_FOR_GRACE {
-            yield_time.saturating_add(YIELD_GRACE_PERIOD)
-        } else {
-            yield_time
-        };
+        let timeout = yield_timeout(yield_time_ms);
 
         self.options
             .cell_execution_limits
@@ -578,3 +590,7 @@ mod contract_tests;
 #[cfg(test)]
 #[path = "service_output_collection_tests.rs"]
 mod output_collection_tests;
+
+#[cfg(test)]
+#[path = "service_custom_tests.rs"]
+mod custom_tests;

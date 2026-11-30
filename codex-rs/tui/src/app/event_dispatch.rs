@@ -3104,6 +3104,7 @@ impl App {
                                         /*summary*/ None,
                                         /*service_tier*/ None,
                                         /*collaboration_mode*/ None,
+                                        /*project_doc_paths*/ None,
                                     ),
                                 ));
                                 self.app_event_tx.send(AppEvent::UpdateAskForApprovalPolicy(
@@ -3749,16 +3750,13 @@ impl App {
                 request_id,
                 result,
             } => {
-                if let Some(link) = self.apply_agent_picker_thread_refresh(
+                self.handle_agent_picker_threads_loaded(
+                    tui,
                     app_server,
                     primary_thread_id,
                     request_id,
                     result,
-                )
-                    && self.sidebar_agent_link_root(tui, link.source) == Some(primary_thread_id)
-                {
-                    self.open_sidebar_agent(tui, app_server, link.agent).await?;
-                }
+                );
             }
             AppEvent::SelectAgentThread(thread_id) => {
                 self.select_agent_thread(tui, app_server, thread_id)

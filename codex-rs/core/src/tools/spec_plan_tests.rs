@@ -394,6 +394,7 @@ fn mcp_tool(server: &str, namespace: &str, name: &str) -> ToolInfo {
     ToolInfo {
         server_key: McpServerKey::unscoped(server),
         supports_parallel_tool_calls: false,
+        wait_for_mcp_tool_completion: false,
         server_origin: None,
         callable_name: name.to_string(),
         callable_namespace: namespace.to_string(),

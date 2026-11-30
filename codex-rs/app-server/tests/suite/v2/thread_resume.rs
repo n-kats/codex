@@ -90,6 +90,7 @@ use codex_core::ARCHIVED_SESSIONS_SUBDIR;
 use codex_core::test_support::all_model_presets;
 use codex_exec_server::LOCAL_ENVIRONMENT_ID;
 use codex_features::Feature;
+#[cfg(feature = "cloud")]
 use codex_login::REFRESH_TOKEN_URL_OVERRIDE_ENV_VAR;
 use codex_protocol::ThreadId;
 use codex_protocol::config_types::CollaborationMode;
@@ -153,10 +154,15 @@ use test_case::test_case;
 use tokio::sync::oneshot;
 use tokio::time::timeout;
 use uuid::Uuid;
+#[cfg(feature = "cloud")]
 use wiremock::Mock;
+#[cfg(feature = "cloud")]
 use wiremock::MockServer;
+#[cfg(feature = "cloud")]
 use wiremock::ResponseTemplate;
+#[cfg(feature = "cloud")]
 use wiremock::matchers::method;
+#[cfg(feature = "cloud")]
 use wiremock::matchers::path;
 
 use super::analytics::assert_basic_thread_initialized_event;
@@ -6835,6 +6841,7 @@ required = true"#,
     Ok(())
 }
 
+#[cfg(feature = "cloud")]
 #[tokio::test]
 async fn thread_resume_surfaces_cloud_config_bundle_load_errors() -> Result<()> {
     let server = MockServer::start().await;

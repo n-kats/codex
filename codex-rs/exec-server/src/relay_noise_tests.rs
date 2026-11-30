@@ -833,7 +833,11 @@ async fn malformed_handshakes_preserve_active_streams_and_admission_recovers() -
         .lines()
         .filter(|line| line.contains("Noise executor handshake diagnostic"))
         .collect();
-    assert_eq!(events.len(), MAX_FAILED_NOISE_HANDSHAKES + 5);
+    assert_eq!(
+        events.len(),
+        MAX_FAILED_NOISE_HANDSHAKES + 5,
+        "captured handshake diagnostics:\n{output}"
+    );
     let rejection = events
         .iter()
         .find(|line| line.contains(&valid_stream_id))

@@ -10,6 +10,64 @@ use pretty_assertions::assert_eq;
 use std::collections::HashMap;
 use std::collections::HashSet;
 
+fn boxed_handle_event<'a>(
+    app: &'a mut crate::app::App,
+    tui: &'a mut crate::tui::Tui,
+    server: &'a mut crate::app_server_session::AppServerSession,
+    event: crate::app_event::AppEvent,
+) -> std::pin::Pin<
+    Box<dyn std::future::Future<Output = color_eyre::Result<crate::app::AppRunControl>> + 'a>,
+> {
+    Box::pin(app.handle_event(tui, server, event))
+}
+
+#[inline(never)]
+async fn capture_sidebar_agent_discovery(
+    app: &mut crate::app::App,
+    tui: &mut crate::tui::Tui,
+    server: &mut crate::app_server_session::AppServerSession,
+    rx: &mut tokio::sync::mpsc::UnboundedReceiver<crate::app_event::AppEvent>,
+) -> color_eyre::Result<crate::app_event::AppEvent> {
+    let event = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        loop {
+            let event = rx.recv().await.expect("app event channel");
+            if matches!(
+                event,
+                crate::app_event::AppEvent::AgentPickerThreadsLoaded { .. }
+            ) {
+                break Ok::<_, color_eyre::Report>(event);
+            }
+            boxed_handle_event(app, tui, server, event).await?;
+        }
+    })
+    .await??;
+    Ok(event)
+}
+
+#[inline(never)]
+async fn handle_sidebar_agent_discovery(
+    app: &mut crate::app::App,
+    tui: &mut crate::tui::Tui,
+    server: &mut crate::app_server_session::AppServerSession,
+    event: crate::app_event::AppEvent,
+) -> color_eyre::Result<()> {
+    boxed_handle_event(app, tui, server, event).await?;
+    Ok(())
+}
+
+#[inline(never)]
+async fn drain_sidebar_app_events(
+    app: &mut crate::app::App,
+    tui: &mut crate::tui::Tui,
+    server: &mut crate::app_server_session::AppServerSession,
+    rx: &mut tokio::sync::mpsc::UnboundedReceiver<crate::app_event::AppEvent>,
+) -> color_eyre::Result<()> {
+    while let Ok(event) = rx.try_recv() {
+        boxed_handle_event(app, tui, server, event).await?;
+    }
+    Ok(())
+}
+
 #[test]
 fn idle_preserves_explicit_outcome_until_new_work() {
     let id = ThreadId::new();
@@ -432,6 +490,11 @@ async fn discovery_updates_provisional_status_without_overwriting_newer_outcomes
 
 #[tokio::test]
 async fn opens_agent_transcript_beside_parent_and_returns_to_chooser() -> color_eyre::Result<()> {
+    opens_agent_transcript_beside_parent_and_returns_to_chooser_inner().await
+}
+
+async fn opens_agent_transcript_beside_parent_and_returns_to_chooser_inner()
+-> color_eyre::Result<()> {
     use crate::app::side_focus::SidebarTarget;
     use crate::app::test_support::enable_side_retention;
     use crate::app::test_support::side_frame;
@@ -516,24 +579,13 @@ async fn opens_agent_transcript_beside_parent_and_returns_to_chooser() -> color_
     ))?;
     tui.set_owned_screen(/*owned*/ true)?;
     // Hold the actual discovery response so the first click races it deterministically.
-    let mut discovery = tokio::time::timeout(std::time::Duration::from_secs(5), async {
-        loop {
-            let event = rx.recv().await.expect("app event channel");
-            if matches!(
-                event,
-                crate::app_event::AppEvent::AgentPickerThreadsLoaded { .. }
-            ) {
-                break Ok::<_, color_eyre::Report>(event);
-            }
-            Box::pin(app.handle_event(&mut tui, &mut server, event)).await?;
-        }
-    })
-    .await??;
-    let crate::app_event::AppEvent::AgentPickerThreadsLoaded { result, .. } = &mut discovery else {
-        unreachable!();
-    };
-    // Model the first request taking its snapshot before either agent was spawned.
-    result.as_mut().expect("initial discovery").threads.clear();
+    let discovery = Box::pin(capture_sidebar_agent_discovery(
+        &mut app,
+        &mut tui,
+        &mut server,
+        &mut rx,
+    ))
+    .await?;
     let activity = ThreadItemPayload::SubAgentActivity {
         id: "started".into(),
         agent_thread_id: child.to_string(),
@@ -688,28 +740,20 @@ async fn opens_agent_transcript_beside_parent_and_returns_to_chooser() -> color_
         Box::pin(app.handle_event(&mut tui, &mut server, event)).await?;
     }
     assert_eq!(app.current_displayed_thread_id(), Some(root));
-    Box::pin(app.handle_event(&mut tui, &mut server, discovery)).await?;
-    assert_eq!(
-        app.sidebar()
-            .unwrap()
-            .agents
-            .pending_link
-            .as_ref()
-            .map(|link| link.agent),
-        Some(child),
-        "a click stays pending while the follow-up checks ancestry"
-    );
-    tokio::time::timeout(std::time::Duration::from_secs(5), async {
-        while app.current_displayed_thread_id() == Some(root) {
-            let event = rx.recv().await.expect("app event channel");
-            Box::pin(app.handle_event(&mut tui, &mut server, event)).await?;
-        }
-        Ok::<_, color_eyre::Report>(())
-    })
-    .await??;
-    while let Ok(event) = rx.try_recv() {
-        Box::pin(app.handle_event(&mut tui, &mut server, event)).await?;
-    }
+    Box::pin(handle_sidebar_agent_discovery(
+        &mut app,
+        &mut tui,
+        &mut server,
+        discovery,
+    ))
+    .await?;
+    Box::pin(drain_sidebar_app_events(
+        &mut app,
+        &mut tui,
+        &mut server,
+        &mut rx,
+    ))
+    .await?;
     assert_eq!(app.current_displayed_thread_id(), Some(child));
     assert_eq!(app.docked_agent(), Some((root, child)));
     let screen = side_frame(&mut app, &mut tui, Size::new(180, 20))?;

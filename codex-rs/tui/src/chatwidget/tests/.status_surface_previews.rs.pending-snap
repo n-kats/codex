@@ -1,0 +1,8 @@
+{"run_id":"1795123036-140354900","line":583,"new":{"module_name":"codex_tui__chatwidget__tests__status_surface_previews","snapshot_name":"missing_project_root_uses_different_status_and_title_preview_sources","metadata":{"source":"tui/src/chatwidget/tests/status_surface_previews.rs","assertion_line":583,"expression":"title_preview_line(&mut chat, &[TerminalTitleItem::Project])"},"snapshot":"D:\\workspace\\remote"},"old":{"module_name":"codex_tui__chatwidget__tests__status_surface_previews","metadata":{},"snapshot":"remote"}}
+{"run_id":"1795123224-111570129","line":583,"new":null,"old":null}
+{"run_id":"1795123292-638051048","line":583,"new":null,"old":null}
+{"run_id":"1795123444-756303533","line":583,"new":null,"old":null}
+{"run_id":"1795759633-555254079","line":583,"new":null,"old":null}
+{"run_id":"1795931270-76864209","line":583,"new":null,"old":null}
+{"run_id":"1795971255-445331699","line":583,"new":null,"old":null}
+{"run_id":"1796023899-529098896","line":583,"new":null,"old":null}

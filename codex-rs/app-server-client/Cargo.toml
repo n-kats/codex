@@ -12,6 +12,9 @@ doctest = false
 [lints]
 workspace = true
 
+[features]
+cloud = ["codex-app-server/cloud"]
+
 [dependencies]
 codex-app-server-remote-client = { workspace = true }
 codex-api = { workspace = true }

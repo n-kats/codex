@@ -571,16 +571,12 @@ impl ChatWidget {
         root_name
     }
 
-    /// Produces the terminal-title `project` value.
-    ///
-    /// This prefers the cached project-root name and falls back to the current
-    /// directory name when no project root can be inferred.
+    /// Produces the terminal-title `project` value from the active server cwd.
     fn terminal_title_project_name(&mut self) -> Option<String> {
-        let project = self.status_line_project_root_name().unwrap_or_else(|| {
-            self.session_cwd()
-                .basename()
-                .unwrap_or_else(|| self.session_cwd().inferred_native_path_string())
-        });
+        let cwd = self.session_cwd();
+        let project = cwd
+            .basename()
+            .unwrap_or_else(|| cwd.inferred_native_path_string());
         Some(Self::truncate_terminal_title_part(
             project, /*max_chars*/ 24,
         ))

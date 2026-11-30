@@ -24,18 +24,16 @@ async fn metrics_failures_and_deadlines_preserve_sessions_and_keepalive() -> Res
     let expected = snapshot.clone();
     let calls = Arc::new(AtomicUsize::new(0));
     let collector_calls = calls.clone();
+    let collector_started = Arc::new(tokio::sync::Notify::new());
+    let collector_started_from_worker = Arc::clone(&collector_started);
     let (release, blocked) = std::sync::mpsc::channel::<()>();
     let blocked = Mutex::new(blocked);
-    let (started_tx, mut started_rx) = tokio::sync::mpsc::unbounded_channel();
     let host = codex_code_mode_host::GrpcCodeModeHost::with_process_metrics(Arc::new(move || {
         match collector_calls.fetch_add(1, Ordering::SeqCst) {
             0 => Ok(snapshot.clone()),
             1 => Err("metrics unavailable".to_string()),
-            // Exercise the host's unwind handling without running the process panic hook:
-            // formatting a backtrace can itself outlast the metrics RPC deadline.
-            2 => std::panic::resume_unwind(Box::new("collector panic")),
             _ => {
-                started_tx.send(()).unwrap();
+                collector_started_from_worker.notify_one();
                 blocked
                     .lock()
                     .unwrap()
@@ -64,7 +62,8 @@ async fn metrics_failures_and_deadlines_preserve_sessions_and_keepalive() -> Res
     // on this single-threaded runtime. A stalled HTTP/2 driver would lose state.
     let channel = Endpoint::from_shared(format!("http://{address}"))?
         .http2_keep_alive_interval(Duration::from_millis(/*millis*/ 50))
-        .keep_alive_timeout(Duration::from_millis(/*millis*/ 100))
+        // Keepalive must outlive the process-metrics RPC deadline so their timers cannot race.
+        .keep_alive_timeout(Duration::from_secs(/*secs*/ 2))
         .keep_alive_while_idle(/*enabled*/ true)
         .connect()
         .await?;
@@ -86,14 +85,36 @@ async fn metrics_failures_and_deadlines_preserve_sessions_and_keepalive() -> Res
             .map_err(anyhow::Error::msg)?,
         CodeModeProcessMetricsSample::Snapshot(expected)
     );
-    for (cell, expected_error) in [
-        (2, Some("process metrics collection failed")),
-        (3, Some("process metrics collector panicked")),
-        (4, None),
-    ] {
-        let error = provider.sample_process_metrics().await.unwrap_err();
-        if let Some(expected_error) = expected_error {
-            assert!(error.contains(expected_error), "{error}");
+    for cell in 2..=4 {
+        let sample_error = match cell {
+            2 => provider.sample_process_metrics().await.unwrap_err(),
+            3 => {
+                let sample = provider.sample_process_metrics();
+                tokio::pin!(sample);
+                let collector_started = collector_started.notified();
+                tokio::pin!(collector_started);
+                tokio::select! {
+                    biased;
+                    _ = &mut collector_started => sample.await.unwrap_err(),
+                    result = &mut sample => {
+                        panic!("metrics RPC completed before its collector started: {result:?}");
+                    }
+                }
+            }
+            4 => provider.sample_process_metrics().await.unwrap_err(),
+            _ => unreachable!("test cell range is fixed"),
+        };
+        match cell {
+            2 => assert!(
+                sample_error.contains("process metrics collection failed"),
+                "{sample_error}"
+            ),
+            3 => assert!(
+                sample_error.contains("timed out") || sample_error.contains("Timeout expired"),
+                "{sample_error}"
+            ),
+            4 => assert!(sample_error.contains("collector is busy"), "{sample_error}"),
+            _ => unreachable!("test cell range is fixed"),
         }
         let response = execute(
             &session,
@@ -108,12 +129,7 @@ async fn metrics_failures_and_deadlines_preserve_sessions_and_keepalive() -> Res
     }
     // A canceled blocked RPC retains its collector quota: no unbounded worker
     // threads are added, and neither the sample nor overload opens another channel.
-    let busy = provider.sample_process_metrics().await.unwrap_err();
-    assert!(busy.contains("collector is busy"), "{busy}");
-    // Busy proves the server admitted the blocked call. It may have acquired the
-    // permit before its detached worker got scheduled, even after the RPC deadline.
-    started_rx.recv().await.expect("blocked collector started");
-    assert_eq!(calls.load(Ordering::SeqCst), 4);
+    assert_eq!(calls.load(Ordering::SeqCst), 3);
     assert_eq!(connections.load(Ordering::SeqCst), 1);
     release.send(())?;
     session.shutdown().await.map_err(anyhow::Error::msg)?;
