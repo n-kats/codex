@@ -3120,6 +3120,7 @@ impl App {
                                         /*summary*/ None,
                                         /*service_tier*/ None,
                                         /*collaboration_mode*/ None,
+                                        /*project_doc_paths*/ None,
                                     ),
                                 ));
                                 self.chat_widget.event_sender().send(AppEvent::UpdateAskForApprovalPolicy(
@@ -3808,17 +3809,14 @@ impl App {
                 request_id,
                 result,
             } => {
-                if self.task_root == Some(root)
-                    && app_server.backend_id() == root.backend_id
-                    && let Some(link) = self.apply_agent_picker_thread_refresh(
+                if self.task_root == Some(root) && app_server.backend_id() == root.backend_id {
+                    self.handle_agent_picker_threads_loaded(
+                        tui,
                         app_server,
                         root.thread_id,
                         request_id,
                         result,
-                    )
-                    && self.sidebar_agent_link_root(tui, link.source) == Some(root.thread_id)
-                {
-                    Box::pin(self.follow_sidebar_link(tui, app_server, sidebar_visibility::Link::Agent(link.agent))).await?;
+                    );
                 }
             }
             AppEvent::SelectAgentThread(thread_id) => {

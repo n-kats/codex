@@ -42,6 +42,7 @@ use codex_tools::ToolSpec;
 use codex_utils_output_truncation::approx_token_count;
 use codex_utils_path_uri::PathUri;
 use codex_utils_string::truncate_middle_chars;
+use futures::future::BoxFuture;
 use serde_json::Value;
 
 use super::super::shell_spec::ShellToolContext;
@@ -396,9 +397,14 @@ impl CoreToolRuntime for ExecCommandHandler {
         Some(self.spec_for(ShellToolContext::CodeMode))
     }
 
-    fn telemetry_tags(&self, invocation: &ToolInvocation) -> ToolTelemetryTags {
-        let (key, mode) = shell_snapshot_mode_tag(&invocation.session);
-        vec![(key, mode.to_string())]
+    fn telemetry_tags<'a>(
+        &'a self,
+        invocation: &'a ToolInvocation,
+    ) -> BoxFuture<'a, ToolTelemetryTags> {
+        Box::pin(async move {
+            let (key, mode) = shell_snapshot_mode_tag(&invocation.session);
+            vec![(key, mode.to_string())]
+        })
     }
 
     fn environments_for_input(

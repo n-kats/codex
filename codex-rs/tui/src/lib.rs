@@ -8,6 +8,7 @@ use crate::legacy_core::config::Config;
 use crate::legacy_core::config::ConfigBuilder;
 use crate::legacy_core::config::ConfigOverrides;
 use crate::legacy_core::config::ConfigTomlLoadResult;
+#[cfg(feature = "cloud")]
 use crate::legacy_core::config::bootstrap_auth_config;
 use crate::legacy_core::config::edit::ConfigEdit;
 use crate::legacy_core::config::edit::ConfigEditsBuilder;
@@ -40,6 +41,7 @@ use codex_app_server_client::RemoteAppServerClient;
 use codex_app_server_client::RemoteAppServerConnectArgs;
 pub use codex_app_server_client::RemoteAppServerEndpoint;
 use codex_app_server_client::TypedRequestError;
+#[cfg(feature = "cloud")]
 use codex_app_server_client::cloud_backend;
 pub use codex_app_server_client::resolve_remote_addr;
 pub use codex_app_server_client::resolve_remote_endpoint;
@@ -52,6 +54,7 @@ use codex_app_server_protocol::ThreadListCwdFilter;
 use codex_app_server_protocol::ThreadListParams;
 use codex_app_server_protocol::ThreadSortKey as AppServerThreadSortKey;
 use codex_app_server_protocol::ThreadSourceKind;
+#[cfg(feature = "cloud")]
 use codex_cloud_config::managed_config_bundle_loader_for_storage;
 use codex_config::CloudConfigBundleLoader;
 use codex_config::ConfigLoadError;
@@ -61,6 +64,7 @@ use codex_config::types::ResumeCwdMode;
 use codex_exec_server::EnvironmentManager;
 use codex_exec_server::ExecServerRuntimeOptions;
 use codex_features::Feature;
+#[cfg(feature = "cloud")]
 use codex_login::AuthConfig;
 use codex_login::default_client::originator;
 use codex_login::default_client::set_default_client_residency_requirement;
@@ -410,6 +414,7 @@ impl AppServerTarget {
         }
     }
 
+    #[cfg(feature = "cloud")]
     fn auth_config_for_cloud_loader(&self, mut auth_config: AuthConfig) -> AuthConfig {
         if matches!(self, Self::Remote { .. }) {
             // Remove local auth restrictions before loading credentials for a remote
@@ -539,13 +544,20 @@ async fn start_app_server(
     embedded_network_policy: codex_app_server_client::EmbeddedNetworkPolicy,
 ) -> color_eyre::Result<AppServerClient> {
     if *target == AppServerTarget::Cloud {
-        return cloud_backend::connect_cli(
-            &config,
-            loader_overrides,
-            strict_config,
-            codex_cloud_config::managed_config_bundle_loader_for_auth,
-        )
-        .await;
+        #[cfg(feature = "cloud")]
+        {
+            return cloud_backend::connect_cli(
+                &config,
+                loader_overrides,
+                strict_config,
+                codex_cloud_config::managed_config_bundle_loader_for_auth,
+            )
+            .await;
+        }
+        #[cfg(not(feature = "cloud"))]
+        return Err(color_eyre::eyre::eyre!(
+            "Cloud app-server target is unavailable in this build"
+        ));
     }
     let connection = if matches!(target, AppServerTarget::Embedded) {
         None
@@ -1139,6 +1151,7 @@ fn app_server_target_for_launch(
     })
 }
 
+#[cfg(feature = "cloud")]
 async fn cloud_config_bundle_for_app_server_target(
     app_server_target: &AppServerTarget,
     bootstrap_config: &ConfigTomlLoadResult,
@@ -1156,6 +1169,17 @@ async fn cloud_config_bundle_for_app_server_target(
         resolution,
     )
     .await
+}
+
+#[cfg(not(feature = "cloud"))]
+async fn cloud_config_bundle_for_app_server_target(
+    _app_server_target: &AppServerTarget,
+    _bootstrap_config: &ConfigTomlLoadResult,
+    _codex_home: &Path,
+    _embedded_network_policy: &codex_app_server_client::EmbeddedNetworkPolicy,
+    _resolution: Option<&codex_config::ConfigServerResolution>,
+) -> std::io::Result<CloudConfigBundleLoader> {
+    Ok(CloudConfigBundleLoader::default())
 }
 
 fn loader_overrides_are_default(loader_overrides: &LoaderOverrides) -> bool {
@@ -1248,14 +1272,15 @@ async fn run_ratatui_app(
     manually_selected_oss_provider: Option<String>,
     overrides: ConfigOverrides,
     cli_kv_overrides: Vec<(String, toml::Value)>,
+    #[cfg_attr(not(feature = "cloud"), allow(unused_mut))]
     mut cloud_config_bundle: CloudConfigBundleLoader,
-    policy_base_url: Option<String>,
+    #[cfg_attr(not(feature = "cloud"), allow(unused_variables))] policy_base_url: Option<String>,
     feedback: codex_feedback::CodexFeedback,
     log_db: Option<log_db::LogDbLayer>,
     mut state_db: Option<StateDbHandle>,
     environment_manager: Arc<EnvironmentManager>,
     embedded_network_policy: codex_app_server_client::EmbeddedNetworkPolicy,
-    cloud_preview_available: bool,
+    #[cfg_attr(not(feature = "cloud"), allow(unused_variables))] cloud_preview_available: bool,
     managed_worktree: Option<ManagedTuiWorktree>,
     daemon_startup_warning: Option<String>,
     managed_daemon: bool,
@@ -1276,6 +1301,7 @@ async fn run_ratatui_app(
     backend_preference_context.cli_cloud_environment = cli.cloud.environment.clone();
     let backend_id = crate::backend_id::BackendId::new();
     let uses_remote_workspace = app_server_target.uses_remote_workspace();
+    #[cfg_attr(not(feature = "cloud"), allow(unused_variables))]
     let workload_identity_selected = is_workload_identity_selected();
     color_eyre::install()?;
 
@@ -1571,6 +1597,7 @@ async fn run_ratatui_app(
                 // If this onboarding run included the login step, always refresh the cloud config
                 // bundle and rebuild config. This avoids missing newly available cloud-managed
                 // policy due to login status detection edge cases.
+                #[cfg(feature = "cloud")]
                 if show_login_screen && !uses_remote_workspace && !workload_identity_selected {
                     cloud_config_bundle = managed_config_bundle_loader_for_storage(
                         embedded_network_policy.bind_bootstrap_auth(AuthConfig {
@@ -2217,6 +2244,11 @@ async fn run_ratatui_app(
     ) {
         config.startup_warnings.push(w);
     }
+    config
+        .startup_warnings
+        .extend(crate::diff_render::set_custom_diff_theme_override(
+            config.custom_theme_diff.as_ref(),
+        ));
 
     set_default_client_residency_requirement(config.enforce_residency.value());
     let is_first_run = config.active_project.trust_level.is_none();
@@ -2414,7 +2446,8 @@ async fn run_ratatui_app(
         Ok(StartupHooksReviewOutcome::OpenHooksBrowser(data)) => Some(data),
     };
 
-    let cloud_connection = if cfg!(any(target_os = "macos", target_os = "linux", windows))
+    #[cfg(feature = "cloud")]
+    let cloud_connection = if cfg!(any(target_os = "macos", target_os = "linux"))
         && config.features.enabled(Feature::TuiMultiBackend)
         && cloud_preview_available
         && !workload_identity_selected
@@ -2446,7 +2479,9 @@ async fn run_ratatui_app(
     } else {
         None
     };
+    #[cfg_attr(not(feature = "cloud"), allow(unused_mut))]
     let mut initial_backends = app::backend_sessions::InitialBackendSessions::singleton(app_server);
+    #[cfg(feature = "cloud")]
     if let Some((cloud_config, connection)) = cloud_connection {
         match connection {
             Ok(client) => initial_backends.register(

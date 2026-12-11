@@ -1152,6 +1152,7 @@ fn codex_apps_tool_info_from_listed_tool(
     ToolInfo {
         server_key: McpServerKey::unscoped(server_name),
         supports_parallel_tool_calls: false,
+        wait_for_mcp_tool_completion: false,
         server_origin: None,
         callable_name,
         callable_namespace,
@@ -1175,6 +1176,7 @@ fn regular_mcp_tool_info_from_listed_tool(
     ToolInfo {
         server_key: McpServerKey::unscoped(server_name),
         supports_parallel_tool_calls: false,
+        wait_for_mcp_tool_completion: false,
         server_origin: None,
         callable_name: tool.name.to_string(),
         callable_namespace: server_name.to_string(),
@@ -2002,6 +2004,7 @@ mod tests {
         let expected = ToolInfo {
             server_key: McpServerKey::unscoped(CODEX_APPS_MCP_SERVER_NAME),
             supports_parallel_tool_calls: false,
+            wait_for_mcp_tool_completion: false,
             server_origin: None,
             callable_name: "capture_file_upload".to_string(),
             callable_namespace: "codex_apps__gmail".to_string(),
@@ -2032,6 +2035,7 @@ mod tests {
             serde_json::from_value::<ToolInfo>(cached.clone()).expect("read legacy cached tool"),
             expected,
         );
+        cached["wait_for_mcp_tool_completion"] = serde_json::json!(false);
         assert_eq!(
             serde_json::to_value(&tool_info).expect("serialize unscoped tool"),
             cached,

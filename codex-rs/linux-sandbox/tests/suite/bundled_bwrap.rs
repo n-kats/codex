@@ -6,6 +6,7 @@ use codex_utils_cargo_bin::copy_executable;
 use pretty_assertions::assert_eq;
 use std::os::fd::AsRawFd;
 use std::path::Path;
+use std::path::PathBuf;
 use std::process::Command;
 
 #[test]
@@ -26,11 +27,10 @@ fn packaged_bwrap_rejects_tampering() {
     std::fs::create_dir(&resources).expect("package resource directory should be created");
 
     let sandbox_binary = package.path().join("codex-linux-sandbox");
-    copy_executable(
-        Path::new(env!("CARGO_BIN_EXE_codex-linux-sandbox")),
-        &sandbox_binary,
-    )
-    .expect("sandbox binary should be copied into the package");
+    let sandbox_source = codex_utils_cargo_bin::cargo_bin("codex-linux-sandbox")
+        .expect("Bazel should provide the codex-linux-sandbox runfile");
+    copy_executable(&sandbox_source, &sandbox_binary)
+        .expect("sandbox binary should be copied into the package");
 
     let bundled_bwrap = resources.join("bwrap");
     copy_executable(&bwrap_binary, &bundled_bwrap)

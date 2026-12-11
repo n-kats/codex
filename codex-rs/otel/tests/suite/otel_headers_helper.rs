@@ -6,6 +6,29 @@ use pretty_assertions::assert_eq;
 
 #[test]
 fn http_headers_helper_authenticates_all_signals() {
+    // MetricsClient installs a process-global active provider. Other tests that
+    // construct providers can otherwise redirect this test's counter export.
+    const CHILD_ENV: &str = "CODEX_OTEL_HEADERS_HELPER_TEST_CHILD";
+    if std::env::var_os(CHILD_ENV).is_none() {
+        let current_thread = std::thread::current();
+        let output = std::process::Command::new(std::env::current_exe().expect("test executable"))
+            .args([
+                "--exact",
+                current_thread.name().expect("test name"),
+                "--nocapture",
+            ])
+            .env(CHILD_ENV, "1")
+            .output()
+            .expect("run test in an isolated process");
+        assert!(
+            output.status.success(),
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr),
+        );
+        return;
+    }
+
     for protocol in [OtelHttpProtocol::Json, OtelHttpProtocol::Binary] {
         check_all_signals(protocol.clone(), /*managed_logs*/ false);
         tokio::runtime::Builder::new_multi_thread()

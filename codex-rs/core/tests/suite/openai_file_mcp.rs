@@ -355,7 +355,11 @@ async fn codex_apps_file_params_retry_stream_under_restricted_read_policy() -> R
         .await;
 
     let mut builder = apps_enabled_builder(apps_server.chatgpt_base_url)
-        .with_config(|config| restrict_apps_upload_reads(config, "private.txt"))
+        .with_config(|config| {
+            // This test covers upload retries and read policy, not project instruction discovery.
+            config.project_doc_max_bytes = 0;
+            restrict_apps_upload_reads(config, "private.txt");
+        })
         .with_workspace_setup(|cwd, fs| async move {
             let report_path = PathUri::from_abs_path(&cwd.join("report.txt"));
             fs.write_file(
@@ -402,7 +406,11 @@ async fn codex_apps_file_params_reject_denied_file_before_upload() -> Result<()>
     let server = start_mock_server().await;
     let apps_server = AppsTestServer::mount(&server).await?;
     let mut builder = apps_enabled_builder(apps_server.chatgpt_base_url)
-        .with_config(|config| restrict_apps_upload_reads(config, "report.txt"))
+        .with_config(|config| {
+            // This test covers denied uploads, not project instruction discovery.
+            config.project_doc_max_bytes = 0;
+            restrict_apps_upload_reads(config, "report.txt");
+        })
         .with_workspace_setup(|cwd, fs| async move {
             let report_path = PathUri::from_abs_path(&cwd.join("report.txt"));
             fs.write_file(

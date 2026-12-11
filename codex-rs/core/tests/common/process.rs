@@ -22,11 +22,25 @@ pub async fn wait_for_pid_file(path: &Path) -> anyhow::Result<String> {
 }
 
 pub fn process_is_alive(pid: &str) -> anyhow::Result<bool> {
+    #[cfg(target_os = "linux")]
+    if let Some(alive) = linux_process_is_alive(pid) {
+        return Ok(alive);
+    }
+
     let status = std::process::Command::new("kill")
         .args(["-0", pid])
         .status()
         .context("failed to probe process liveness with kill -0")?;
     Ok(status.success())
+}
+
+#[cfg(target_os = "linux")]
+fn linux_process_is_alive(pid: &str) -> Option<bool> {
+    let pid = pid.parse::<u32>().ok()?;
+    let stat = fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    let (_, fields) = stat.rsplit_once(") ")?;
+    let state = fields.split_whitespace().next()?.chars().next()?;
+    Some(!matches!(state, 'Z' | 'X'))
 }
 
 async fn wait_for_process_exit_inner(pid: String) -> anyhow::Result<()> {

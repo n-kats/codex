@@ -15,6 +15,7 @@ use codex_app_server_protocol::GatewayOAuthReadResponse;
 use codex_app_server_protocol::GatewayOAuthStatus;
 use codex_app_server_protocol::ServerNotification;
 use codex_app_server_protocol::ThreadStatus;
+#[cfg(feature = "cloud")]
 use codex_cloud_config::ConfigServerLoginMethod;
 use std::io;
 
@@ -59,6 +60,7 @@ fn has_http_handler() -> bool {
 }
 
 #[allow(clippy::print_stdout)]
+#[cfg(feature = "cloud")]
 pub(crate) async fn config_server_login_method(
     supports_device_auth: bool,
 ) -> ConfigServerLoginMethod {

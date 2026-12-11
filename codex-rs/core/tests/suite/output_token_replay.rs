@@ -1,8 +1,11 @@
 //! Replay is OpenAI-only; stored ciphertext survives opt-out and provider changes.
 
 use anyhow::Result;
+use codex_core::TurnInputRequest;
 use codex_core::config::Config;
 use codex_features::Feature;
+use codex_protocol::protocol::EventMsg;
+use codex_protocol::user_input::UserInput;
 use core_test_support::responses::ev_assistant_message;
 use core_test_support::responses::ev_completed;
 use core_test_support::responses::ev_function_call;
@@ -15,8 +18,10 @@ use core_test_support::responses::strip_metadata_from_json;
 use core_test_support::responses::strip_response_item_ids_from_json;
 use core_test_support::skip_if_no_network;
 use core_test_support::test_codex::test_codex;
+use core_test_support::wait_for_event_with_timeout;
 use pretty_assertions::assert_eq;
 use serde_json::json;
+use std::time::Duration;
 
 #[test_case::test_case(false, false; "disabled other provider")]
 #[test_case::test_case(false, true; "disabled openai")]
@@ -113,8 +118,18 @@ async fn output_token_replay_respects_provider_and_preserves_history(
     });
     let resumed = builder.restart_with_auto_env(&server, &test).await?;
     resumed
-        .submit_text_turn("Is the step still complete?")
+        .codex
+        .start_or_steer_turn(TurnInputRequest::user_input(vec![UserInput::Text {
+            text: "Is the step still complete?".into(),
+            text_elements: Vec::new(),
+        }]))
         .await?;
+    wait_for_event_with_timeout(
+        &resumed.codex,
+        |event| matches!(event, EventMsg::TurnComplete(_)),
+        Duration::from_secs(60),
+    )
+    .await;
 
     let requests = mock.requests();
     assert_eq!(requests.len(), 3);

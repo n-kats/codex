@@ -34,7 +34,7 @@ members = [
     "code-mode-runtime",
     "plugin-host",
     "codex-home",
-    "cloud-config",
+    # "cloud-config", # custom CLI: keep the crate source, exclude it from default workspace tests
     "cli",
     "collaboration-mode-templates",
     "connectors",

@@ -3,6 +3,9 @@ mod application;
 #[path = "cloud_layers_tests.rs"]
 mod cloud_layers_tests;
 #[cfg(test)]
+#[path = "custom_tests.rs"]
+mod custom_tests;
+#[cfg(test)]
 #[path = "diagnostics_tests.rs"]
 mod diagnostics_tests;
 mod layer_io;

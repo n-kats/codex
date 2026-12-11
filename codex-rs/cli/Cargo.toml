@@ -41,6 +41,7 @@ codex-arg0 = { workspace = true }
 codex-build-info = { workspace = true }
 codex-api = { workspace = true }
 codex-cloud-config = { workspace = true }
+codex-chatgpt = { workspace = true }
 codex-utils-cli = { workspace = true }
 codex-config = { workspace = true }
 codex-core = { workspace = true }
@@ -48,7 +49,7 @@ codex-core-plugins = { workspace = true }
 codex-history = { workspace = true }
 codex-home = { workspace = true }
 codex-http-client = { workspace = true }
-codex-exec = { workspace = true }
+codex-exec = { workspace = true, features = ["cloud"] }
 codex-exec-server = { workspace = true }
 codex-exec-server-cli = { workspace = true }
 codex-execpolicy = { workspace = true }
@@ -75,7 +76,7 @@ codex-skills-extension = { workspace = true }
 codex-state = { workspace = true }
 codex-terminal-detection = { workspace = true }
 codex-thread-store = { workspace = true }
-codex-tui = { workspace = true }
+codex-tui = { workspace = true, features = ["cloud"] }
 codex-uds = { workspace = true }
 codex-utils-absolute-path = { workspace = true }
 codex-utils-path = { workspace = true }

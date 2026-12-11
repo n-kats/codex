@@ -22,6 +22,9 @@ pub struct Cli {
 
     #[clap(skip)]
     pub(crate) terminal_resume: Option<crate::terminal_resume::Launch>,
+    /// Process-only PSP routing selected by the parent Codex CLI.
+    #[clap(skip)]
+    pub psp: bool,
 
     /// Optional user prompt to start the session.
     #[arg(value_name = "PROMPT", value_hint = clap::ValueHint::Other)]

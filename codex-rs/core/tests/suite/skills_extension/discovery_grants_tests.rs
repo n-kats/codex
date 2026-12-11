@@ -7,7 +7,9 @@ use codex_protocol::protocol::SKILLS_INSTRUCTIONS_OPEN_TAG;
 use core_test_support::AnswerPrompt;
 use core_test_support::exec_server::ExecServerProcess;
 use core_test_support::test_codex::TestEnv;
+use core_test_support::wait_for_event_with_timeout;
 use pretty_assertions::assert_eq;
+use std::time::Duration;
 use test_case::test_case;
 
 #[derive(Clone, Copy)]
@@ -433,12 +435,16 @@ async fn executor_discovery_uses_current_environment_grants(
         .await?;
     if !v2 {
         // The second permission request keeps the turn open while we inspect the live grant.
-        let event = wait_for_event(&thread, |event| {
-            matches!(
-                event,
-                EventMsg::RequestPermissions(_) | EventMsg::TurnComplete(_)
-            )
-        })
+        let event = wait_for_event_with_timeout(
+            &thread,
+            |event| {
+                matches!(
+                    event,
+                    EventMsg::RequestPermissions(_) | EventMsg::TurnComplete(_)
+                )
+            },
+            Duration::from_secs(60),
+        )
         .await;
         let EventMsg::RequestPermissions(request) = event else {
             panic!("expected the sibling permission request: {event:?}");

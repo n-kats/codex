@@ -5,9 +5,7 @@ use anyhow::ensure;
 use chrono::Utc;
 use clap::Args;
 use clap::ValueEnum;
-use codex_app_server::in_process::EmbeddedNetworkPolicy;
-use codex_cloud_config::anonymous_config_server_bundle_loader;
-use codex_cloud_config::managed_config_bundle_loader_for_auth;
+use codex_config::CloudConfigBundleLoader;
 use codex_config::types::AuthCredentialsStoreMode;
 use codex_core::config::Config;
 use codex_core::config::ConfigBuilder;
@@ -133,24 +131,10 @@ async fn git_token_for_origin(
     if !unexpired() || !token.bytes().all(|byte| (0x21..=0x7e).contains(&byte)) {
         return Ok(None);
     }
-    let requirements = config.config_layer_stack.requirements_toml();
     let login_changes = manager.auth_change_receiver();
-    let network = EmbeddedNetworkPolicy::load(&Default::default()).await;
-    let bootstrap = network.bind_bootstrap_auth(config.auth_config());
-    let bundle = if let Some(server) = &requirements.config_server {
-        anonymous_config_server_bundle_loader(
-            server,
-            bootstrap.codex_home,
-            &bootstrap.auth_route_config,
-        )
-        .await?
-    } else {
-        managed_config_bundle_loader_for_auth(bootstrap, &auth, requirements)
-            .await
-            .map_err(config_unavailable)?
-    };
+    // The custom CLI does not fetch managed config; an absent bundle keeps this check fail-closed.
     let effective = builder
-        .cloud_config_bundle(bundle)
+        .cloud_config_bundle(CloudConfigBundleLoader::default())
         .build()
         .await
         .map_err(config_unavailable)?;

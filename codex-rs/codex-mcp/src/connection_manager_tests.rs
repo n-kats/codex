@@ -170,6 +170,7 @@ impl McpConnectionSet {
                     supports_parallel_tool_calls: false,
                     default_tools_approval_mode: None,
                     tool_approval_modes: HashMap::new(),
+                    wait_for_mcp_tool_completion: std::collections::HashSet::new(),
                 },
                 tool_timeout: None,
                 catalog_item_limit: crate::pagination::MAX_MCP_CATALOG_ITEMS,
@@ -217,6 +218,7 @@ pub(crate) fn create_test_tool(server_name: &str, tool_name: &str) -> ToolInfo {
     ToolInfo {
         server_key: McpServerKey::unscoped(server_name),
         supports_parallel_tool_calls: false,
+        wait_for_mcp_tool_completion: false,
         server_origin: None,
         callable_name: tool_name.to_string(),
         callable_namespace: server_name.to_string(),
@@ -633,6 +635,7 @@ async fn prepared_call_timeout_includes_trusted_access_lookup() {
         pollutes_memory: true,
         origin: Some(McpServerOrigin::Stdio),
         supports_parallel_tool_calls: false,
+        wait_for_mcp_tool_completion: std::collections::HashSet::new(),
         default_tools_approval_mode: None,
         tool_approval_modes: HashMap::new(),
     };
@@ -1062,6 +1065,7 @@ pub(crate) async fn create_test_manager_with_ready_apps_client(
             pollutes_memory: false,
             origin: None,
             supports_parallel_tool_calls: false,
+            wait_for_mcp_tool_completion: std::collections::HashSet::new(),
             default_tools_approval_mode: None,
             tool_approval_modes: HashMap::new(),
         },
@@ -2783,6 +2787,7 @@ async fn capture_binding_preserves_ready_client_catalog_and_shares_prepared_meta
             pollutes_memory: false,
             origin: None,
             supports_parallel_tool_calls: false,
+            wait_for_mcp_tool_completion: std::collections::HashSet::new(),
             default_tools_approval_mode: None,
             tool_approval_modes: HashMap::new(),
         },
@@ -3347,6 +3352,7 @@ async fn capture_binding_exposes_cached_tools_before_startup() {
             pollutes_memory: false,
             origin: None,
             supports_parallel_tool_calls: false,
+            wait_for_mcp_tool_completion: std::collections::HashSet::new(),
             default_tools_approval_mode: None,
             tool_approval_modes: HashMap::new(),
         },
@@ -4789,6 +4795,7 @@ async fn list_all_tools_reconnects_failed_codex_apps_startup_and_reuses_client()
         supports_parallel_tool_calls: false,
         default_tools_approval_mode: None,
         tool_approval_modes: HashMap::new(),
+        wait_for_mcp_tool_completion: std::collections::HashSet::new(),
     };
     let manager = Arc::new(manager);
 
@@ -5012,6 +5019,7 @@ async fn tool_lists_do_not_block_and_share_codex_apps_startup_reconnect() {
             pollutes_memory: false,
             origin: None,
             supports_parallel_tool_calls: false,
+            wait_for_mcp_tool_completion: std::collections::HashSet::new(),
             default_tools_approval_mode: None,
             tool_approval_modes: HashMap::new(),
         },
@@ -5112,6 +5120,7 @@ async fn list_all_tools_adds_server_metadata_to_tools() {
             supports_parallel_tool_calls: true,
             default_tools_approval_mode: None,
             tool_approval_modes: HashMap::new(),
+            wait_for_mcp_tool_completion: std::collections::HashSet::new(),
         },
     );
 

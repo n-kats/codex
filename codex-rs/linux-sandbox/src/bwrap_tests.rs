@@ -20,6 +20,22 @@ fn default_unreadable_glob_scan_has_no_depth_cap() {
 }
 
 #[test]
+fn dev_fd_mask_path_preserves_descriptor_suffix() {
+    assert_eq!(
+        bwrap_mask_path(Path::new("/dev/fd")),
+        PathBuf::from("/proc/self/fd")
+    );
+    assert_eq!(
+        bwrap_mask_path(Path::new("/dev/fd/3")),
+        PathBuf::from("/proc/self/fd/3")
+    );
+    assert_eq!(
+        bwrap_mask_path(Path::new("/dev/fd-extra")),
+        PathBuf::from("/dev/fd-extra")
+    );
+}
+
+#[test]
 fn pid_inheritance_and_legacy_proc_modes_read_only() {
     assert_pid_namespace_args(&PermissionProfile::read_only().file_system_sandbox_policy());
 }
@@ -73,12 +89,13 @@ fn default_policy_with_unreadable_glob(pattern: String) -> FileSystemSandboxPoli
 }
 
 #[test]
-fn proc_self_fd_access_follows_masks_and_the_final_proc_mount() {
+fn proc_self_fd_access_follows_proc_masks() {
     for (denied, mount_proc, expected) in [
         ("/proc/cpuinfo", false, ProcAccess::Inherited),
         ("/proc/self/environ", false, ProcAccess::Inherited),
         ("/proc/self/fd", false, ProcAccess::Hidden),
-        ("/proc", true, ProcAccess::Fresh),
+        // An explicit deny mask follows the fresh proc mount and hides it.
+        ("/proc", true, ProcAccess::Hidden),
     ] {
         let mut policy = FileSystemSandboxPolicy::read_only();
         let denied_path = AbsolutePathBuf::from_absolute_path(denied).expect("absolute path");

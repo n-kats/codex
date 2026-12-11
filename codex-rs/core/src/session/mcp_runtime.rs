@@ -18,7 +18,6 @@ use codex_mcp::McpStartupPolicy;
 use codex_mcp::PreparedMcpCall;
 use codex_mcp::ToolInfo;
 use codex_otel::auth_storage::AuthStorageOriginator;
-
 pub(super) struct McpDesiredState {
     model: String,
     pub(super) config: Arc<Config>,

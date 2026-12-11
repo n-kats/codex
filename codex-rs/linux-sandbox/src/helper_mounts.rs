@@ -172,24 +172,33 @@ impl MountSnapshot {
                 _ => None,
             })
             .collect::<std::collections::BTreeSet<_>>();
+        let mut target_paths = plan
+            .args
+            .iter()
+            .map(Path::new)
+            .filter(|path| path.is_absolute())
+            .map(Path::to_path_buf)
+            .collect::<std::collections::BTreeSet<_>>();
+        // Renaming a parent can move a mask away from its requested path while
+        // leaving a hard-linked leaf's inode and ctime unchanged.
+        for mask in &masks {
+            target_paths.extend(mask.ancestors().skip(1).map(Path::to_path_buf));
+        }
         let mut targets = BTreeMap::new();
-        for arg in &plan.args {
-            let path = Path::new(arg);
-            if path.is_absolute() && !targets.contains_key(path) {
-                let resolved = fs::canonicalize(path).ok()?;
-                let metadata = fs::metadata(&resolved).ok()?;
-                targets.insert(
-                    path.to_owned(),
-                    MountTarget {
-                        resolved,
-                        dev: metadata.dev(),
-                        ino: metadata.ino(),
-                        masked_change: masks
-                            .contains(path)
-                            .then(|| (metadata.ctime(), metadata.ctime_nsec())),
-                    },
-                );
-            }
+        for path in target_paths {
+            let resolved = fs::canonicalize(&path).ok()?;
+            let metadata = fs::metadata(&resolved).ok()?;
+            targets.insert(
+                path.clone(),
+                MountTarget {
+                    resolved,
+                    dev: metadata.dev(),
+                    ino: metadata.ino(),
+                    masked_change: masks
+                        .contains(path.as_path())
+                        .then(|| (metadata.ctime(), metadata.ctime_nsec())),
+                },
+            );
         }
         Some(Self {
             flags: plan.args.clone(),

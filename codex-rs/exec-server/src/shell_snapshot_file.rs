@@ -30,9 +30,9 @@ pub(super) fn materialize(shell: ShellType, state: &str) -> io::Result<File> {
     // Source has opened its own reader before this runs. Close the carrier before
     // restoring functions that may shadow exec/unset, without borrowing stdin.
     let close = match shell {
-        ShellType::Bash => format!("\\exec {fd}<&-\n"),
+        ShellType::Bash => format!("command exec {fd}<&-\n"),
         ShellType::Zsh => format!(
-            "__codex_snapshot_fd={fd}\nexec {{__codex_snapshot_fd}}<&-\nunset __codex_snapshot_fd\n"
+            "__codex_snapshot_fd={fd}\ncommand exec {{__codex_snapshot_fd}}<&-\ncommand unset __codex_snapshot_fd\n"
         ),
         ShellType::Sh | ShellType::PowerShell | ShellType::Cmd => {
             return Err(io::Error::other("unsupported snapshot shell"));

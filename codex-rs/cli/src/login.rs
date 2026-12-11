@@ -198,7 +198,6 @@ async fn sign_in_to_config_server_and_reload_config(
     config.application_auth_route_config = Some(auth_route_config);
     Ok(())
 }
-
 fn finish_login(result: std::io::Result<()>) -> ! {
     match result {
         Ok(_) => {
@@ -733,14 +732,7 @@ pub async fn run_logout(cli_config_overrides: CliConfigOverrides) -> ! {
             false
         };
 
-    let config_server_logged_out = match config_server_logout {
-        Ok(removed) => removed,
-        Err(error) => {
-            eprintln!("Error logging out: {error}");
-            std::process::exit(1);
-        }
-    };
-    if logged_out || config_server_logged_out || cleared_bedrock_config {
+    if logged_out || cleared_bedrock_config {
         eprintln!("Successfully logged out");
     } else {
         eprintln!("Not logged in");
@@ -761,7 +753,6 @@ async fn load_managed_login_config_or_exit(cli_config_overrides: CliConfigOverri
     }
     config
 }
-
 async fn load_config_or_exit(cli_config_overrides: CliConfigOverrides) -> Config {
     let cli_overrides = match cli_config_overrides.parse_overrides() {
         Ok(v) => v,

@@ -19,7 +19,7 @@ async fn workspace_credentials_stay_masked_across_host_rotation() {
     }
     let home = match required_parent {
         Some(parent) => tempfile::tempdir_in(parent),
-        None => tempfile::tempdir(),
+        None => tempfile::tempdir_in(env!("CARGO_MANIFEST_DIR")),
     }
     .expect("fixture home");
     let project = home.path().join("project");

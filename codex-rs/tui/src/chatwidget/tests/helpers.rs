@@ -3,8 +3,12 @@ use crate::test_support::boxed_future;
 use codex_app_server_protocol::GeneratedImageRef;
 use codex_app_server_protocol::ImageGenerationItem;
 use codex_app_server_protocol::PluginAvailability;
+use codex_utils_absolute_path::AbsolutePathBuf;
 use codex_utils_absolute_path::test_support::PathExt;
+use codex_utils_path_uri::PathUri;
 use pretty_assertions::assert_eq;
+use std::fs;
+use tempfile::TempDir;
 
 #[track_caller]
 pub(crate) fn assert_pending_steers_unadmitted(input: &ThreadInputState) {
@@ -34,6 +38,16 @@ pub(super) async fn test_config() -> (tempfile::TempDir, Config) {
     config.config_layer_stack = ConfigLayerStack::default();
     config.startup_warnings.clear();
     (codex_home, config)
+}
+
+pub(super) fn set_test_cwd(chat: &mut ChatWidget, dir_name: &str) -> TempDir {
+    let tempdir = TempDir::new().expect("tempdir");
+    let cwd = tempdir.path().join(dir_name);
+    fs::create_dir_all(&cwd).expect("create test cwd");
+    let cwd = AbsolutePathBuf::from_absolute_path_checked(&cwd).expect("absolute cwd");
+    chat.config.cwd = cwd.clone();
+    chat.current_cwd = PathUri::from_abs_path(&cwd);
+    tempdir
 }
 
 pub(super) fn test_project_path() -> PathBuf {

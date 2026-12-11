@@ -3,7 +3,9 @@ use codex_app_server_protocol::JSONRPCErrorError;
 use codex_app_server_protocol::ModelProviderError;
 use codex_app_server_protocol::SandboxPolicy;
 use codex_arg0::Arg0DispatchPaths;
+#[cfg(feature = "cloud")]
 use codex_cloud_config::configured_discovery_url;
+#[cfg(feature = "cloud")]
 use codex_cloud_config::managed_config_bundle_loader;
 use codex_config::CloudConfigBundleLoader;
 use codex_config::ConfigLayerStack;
@@ -159,6 +161,7 @@ impl ConfigManager {
     }
 
     /// Isolate each startup read from the previous loader's cached auth error and network policy.
+    #[cfg(feature = "cloud")]
     pub(crate) fn startup_probe(&self) -> Self {
         Self::new(
             self.codex_home.clone(),
@@ -276,7 +279,7 @@ impl ConfigManager {
         &self,
         auth_manager: Arc<AuthManager>,
         config: &Config,
-        previous: Option<&ConfigServerResolution>,
+        _previous: Option<&ConfigServerResolution>,
     ) {
         // Keep config-server settings and their refresh worker when only
         // ChatGPT/API-key credentials change.
@@ -288,6 +291,7 @@ impl ConfigManager {
             self.revoke_mcp_ema();
             return;
         }
+        #[cfg(feature = "cloud")]
         let loader = managed_config_bundle_loader(
             auth_manager,
             self.device_discovery_url(config),
@@ -296,9 +300,15 @@ impl ConfigManager {
                 .http_client_factory()
                 .with_network_policy(self.local_network_policy.policy()),
             config.config_layer_stack.requirements_toml(),
-            previous,
+            _previous,
         )
         .await;
+        #[cfg(not(feature = "cloud"))]
+        let loader = {
+            let _ = auth_manager;
+            let _ = config;
+            CloudConfigBundleLoader::default()
+        };
         if let Ok(mut guard) = self.cloud_config_bundle.write() {
             guard.retire_ema_policy();
             *guard = loader;
@@ -308,6 +318,7 @@ impl ConfigManager {
         self.revoke_mcp_ema();
     }
 
+    #[cfg(feature = "cloud")]
     fn device_discovery_url(&self, config: &Config) -> Option<String> {
         self.device_url
             .get_or_init(|| configured_discovery_url(&config.config_layer_stack).map(str::to_owned))
@@ -366,7 +377,9 @@ impl ConfigManager {
                 .await;
             return self.load_latest_config(/*fallback_cwd*/ None).await;
         };
+        #[cfg(feature = "cloud")]
         let current = self.current_managed_config_loader();
+        #[cfg(feature = "cloud")]
         let loader = if current.config_server().is_some() {
             current
         } else {
@@ -377,6 +390,11 @@ impl ConfigManager {
                     .http_client_factory()
                     .with_network_policy(self.local_network_policy.policy()),
             )
+        };
+        #[cfg(not(feature = "cloud"))]
+        let loader = {
+            let _ = (auth, config);
+            CloudConfigBundleLoader::default()
         };
         self.non_project_config_builder()
             .cloud_config_bundle(loader)
@@ -619,7 +637,9 @@ impl ConfigManager {
         cwd: &AbsolutePathBuf,
     ) -> std::io::Result<Config> {
         let startup = self.load_startup_config(Some(cwd.to_path_buf())).await?;
+        #[cfg(feature = "cloud")]
         let loader = self.current_managed_config_loader();
+        #[cfg(feature = "cloud")]
         if !startup.used_defaults && loader.config_server().is_none() {
             let probe = self.startup_probe();
             let local = probe.load_config_layers(Some(cwd.clone())).await?;

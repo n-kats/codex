@@ -70,7 +70,7 @@ fn turn_metadata_keeps_the_exact_boundary_and_omits_an_overlong_remote() {
     assert_eq!(boundary.turn_metadata_json().unwrap(), expected);
 
     let over = metadata_with_remote(&format!("{boundary_url}x"));
-    let body = over.client_metadata(/*include_internal*/ false);
+    let body = over.client_metadata(/*include_internal*/ true);
     let canonical = &body[X_CODEX_TURN_METADATA_HEADER];
     assert_eq!(
         canonical,

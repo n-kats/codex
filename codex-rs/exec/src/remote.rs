@@ -6,6 +6,7 @@ use codex_app_server_client::EnvironmentSelection;
 use codex_app_server_client::RemoteAppServerClient;
 use codex_app_server_client::RemoteAppServerConnectArgs;
 use codex_app_server_client::RemoteAppServerEndpoint;
+#[cfg(feature = "cloud")]
 use codex_app_server_client::cloud_backend;
 
 pub(super) async fn run(cli: Cli, endpoint: RemoteAppServerEndpoint) -> anyhow::Result<()> {
@@ -119,6 +120,7 @@ pub(super) fn validate_cloud(cli: &Cli) -> anyhow::Result<()> {
     Ok(())
 }
 
+#[cfg(feature = "cloud")]
 pub(super) async fn run_cloud(
     turn: PreparedTurn,
     config: &Config,

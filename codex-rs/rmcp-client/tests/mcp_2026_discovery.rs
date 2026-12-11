@@ -810,6 +810,7 @@ async fn modern_mode_leaves_correlated_discovery_errors_to_sdk_fallback() -> any
             .await
             .expect("recorded requests")
             .iter()
+            .filter(|request| request.method.as_str() == "POST")
             .map(|request| {
                 request.body_json::<Value>().expect("JSON-RPC request")["method"].clone()
             })

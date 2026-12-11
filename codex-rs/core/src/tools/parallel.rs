@@ -38,6 +38,7 @@ use codex_extension_api::ToolCallOutcome;
 use codex_history::ResponseItemEnvelope;
 use codex_protocol::error::CodexErr;
 use codex_protocol::models::ResponseInputItem;
+use codex_protocol::models::ResponseItem;
 use codex_tool_call_id::ToolCallId;
 
 struct ToolCallTimingGuard {
@@ -105,6 +106,15 @@ fn tool_path_incomplete_reason(
 }
 
 impl ToolCallRuntime {
+    pub(crate) fn waits_for_mcp_tool_completion(&self, item: &ResponseItem) -> bool {
+        let Ok(Some(call)) = self.step_context.tool_router.build_tool_call(item.clone()) else {
+            return false;
+        };
+        self.step_context
+            .tool_router
+            .tool_waits_for_mcp_tool_completion(&call)
+    }
+
     pub(crate) fn new(
         session: Arc<Session>,
         step_context: Arc<StepContext>,

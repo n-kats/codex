@@ -657,6 +657,7 @@ pub(crate) fn create_filesystem_plan(
         preserved_files: Vec::new(),
         synthetic_mount_targets: Vec::new(),
     };
+    let mut proc_mount_added = false;
     let mut allowed_write_paths = Vec::with_capacity(writable_roots.len());
     let mut writable_mounts = BTreeMap::<PathBuf, Vec<&WritableRoot>>::new();
     let mut alias_denials = Vec::new();
@@ -703,6 +704,12 @@ pub(crate) fn create_filesystem_plan(
     unreadable_ancestors_of_writable_roots.sort_by_key(|path| path_depth(path));
 
     for unreadable_root in &unreadable_ancestors_of_writable_roots {
+        append_proc_mount_before_path_mask(
+            &mut bwrap_args,
+            options,
+            &mut proc_mount_added,
+            unreadable_root,
+        );
         append_unreadable_root_args(&mut bwrap_args, unreadable_root, &allowed_write_paths)?;
     }
 
@@ -822,6 +829,12 @@ pub(crate) fn create_filesystem_plan(
         );
         read_only_mounts.sort_by_key(|path| path_depth(path));
         for subpath in &read_only_mounts {
+            append_proc_mount_before_path_mask(
+                &mut bwrap_args,
+                options,
+                &mut proc_mount_added,
+                subpath,
+            );
             append_read_only_subpath_args(
                 &mut bwrap_args,
                 subpath,
@@ -873,6 +886,12 @@ pub(crate) fn create_filesystem_plan(
                 validate_unreadable_root(unreadable_root, &allowed_write_paths)?;
                 continue;
             }
+            append_proc_mount_before_path_mask(
+                &mut bwrap_args,
+                options,
+                &mut proc_mount_added,
+                unreadable_root,
+            );
             append_unreadable_root_args(&mut bwrap_args, unreadable_root, &allowed_write_paths)?;
         }
     }
@@ -889,6 +908,12 @@ pub(crate) fn create_filesystem_plan(
         .collect();
     rootless_unreadable_roots.sort_by_key(|path| path_depth(path));
     for unreadable_root in rootless_unreadable_roots {
+        append_proc_mount_before_path_mask(
+            &mut bwrap_args,
+            options,
+            &mut proc_mount_added,
+            &unreadable_root,
+        );
         append_unreadable_root_args(&mut bwrap_args, &unreadable_root, &allowed_write_paths)?;
     }
 
@@ -942,7 +967,7 @@ pub(crate) fn create_filesystem_plan(
         }
     }
     // Mount a fresh /proc unless the caller explicitly disables it.
-    if options.mount_proc {
+    if options.mount_proc && !proc_mount_added {
         bwrap_args.args.push("--proc".to_string());
         bwrap_args.args.push("/proc".to_string());
         bwrap_args.proc_self_fd_access = ProcAccess::Fresh;
@@ -969,6 +994,40 @@ pub(crate) fn create_filesystem_plan(
         args: bwrap_args,
         masks,
     })
+}
+
+fn append_proc_mount_before_path_mask(
+    bwrap_args: &mut BwrapArgs,
+    options: BwrapOptions,
+    proc_mount_added: &mut bool,
+    path: &Path,
+) {
+    let needs_proc_mount = path == Path::new("/proc")
+        || path.starts_with("/proc/")
+        || path == Path::new("/dev/fd")
+        || path.starts_with("/dev/fd/");
+    if !needs_proc_mount || *proc_mount_added {
+        return;
+    }
+    if options.mount_proc {
+        bwrap_args
+            .args
+            .extend(["--proc".to_string(), "/proc".to_string()]);
+    }
+    *proc_mount_added = true;
+}
+
+fn bwrap_mask_path(path: &Path) -> PathBuf {
+    if let Ok(fd_path) = path.strip_prefix("/dev/fd") {
+        // `--dev /dev` creates `/dev/fd` as an absolute symlink to
+        // `/proc/self/fd`. During bubblewrap setup, path arguments are rooted
+        // at `/newroot`, but that symlink is resolved from the setup process's
+        // root and therefore cannot be mounted through. Mask its target
+        // directly so the result is the same after the final pivot.
+        Path::new("/proc/self/fd").join(fd_path)
+    } else {
+        path.to_path_buf()
+    }
 }
 
 // Record the effect of the bind and mask any daemon sockets it exposes before
@@ -1350,13 +1409,14 @@ fn append_read_only_subpath_args(
                     subpath, &metadata,
                 ));
         }
+        let mask_path = bwrap_mask_path(subpath);
         bwrap_args.args.push("--ro-bind".to_string());
-        bwrap_args.args.push(path_to_string(subpath));
-        bwrap_args.args.push(path_to_string(subpath));
+        bwrap_args.args.push(path_to_string(&mask_path));
+        bwrap_args.args.push(path_to_string(&mask_path));
         finish_bind(
             &mut bwrap_args.args,
             &mut bwrap_args.proc_self_fd_access,
-            subpath,
+            &mask_path,
             daemon_directories,
         )?;
     }
@@ -1440,7 +1500,8 @@ fn append_unreadable_root_args(
         return Ok(());
     }
 
-    append_existing_unreadable_path_args(bwrap_args, unreadable_root, allowed_write_paths)
+    let mask_path = bwrap_mask_path(unreadable_root);
+    append_existing_unreadable_path_args(bwrap_args, &mask_path, allowed_write_paths)
 }
 
 fn validate_unreadable_root(unreadable_root: &Path, allowed_write_paths: &[PathBuf]) -> Result<()> {

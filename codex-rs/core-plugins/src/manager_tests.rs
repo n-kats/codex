@@ -97,6 +97,9 @@ mod remote_metadata_cache;
 #[path = "manager/runtime_cache_tests.rs"]
 mod runtime_cache;
 
+#[path = "manager_custom_tests.rs"]
+mod custom_tests;
+
 const SAMPLE_PLUGIN_CONFIG: &str = r#"[features]
 plugins = true
 

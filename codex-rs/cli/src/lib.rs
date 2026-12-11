@@ -3,6 +3,7 @@ pub(crate) mod debug_sandbox;
 mod exit_status;
 mod git_credential;
 pub(crate) mod login;
+pub(crate) mod sandbox_uninstall;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub mod shared_sandbox_launcher;
 
@@ -27,6 +28,7 @@ pub use login::run_login_with_browser;
 pub use login::run_login_with_device_code;
 pub use login::run_login_with_device_code_fallback_to_browser;
 pub use login::run_logout;
+pub use sandbox_uninstall::SandboxUninstallCommand;
 
 #[derive(Debug, Default, Args)]
 pub struct SandboxStateArgs {
