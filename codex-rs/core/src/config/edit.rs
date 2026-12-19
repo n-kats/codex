@@ -1104,3 +1104,7 @@ mod tests;
 #[cfg(test)]
 #[path = "mcp_edit_tests.rs"]
 mod mcp_edit_tests;
+
+#[cfg(test)]
+#[path = "edit_custom_tests.rs"]
+mod custom_tests;

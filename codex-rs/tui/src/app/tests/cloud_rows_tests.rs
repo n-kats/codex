@@ -133,7 +133,9 @@ async fn exercise_cloud_navigation(archived: bool) -> Result<()> {
     app.refresh_owned_transcript(tui)?;
     let frame = crate::app::owned_transcript::tests::buffer_text(tui.terminal.previous_buffer());
     assert!(!frame.contains("T R A N S C R I P T"));
-    insta::assert_snapshot!(frame.lines().find(|l| l.contains("Loading")).unwrap().trim(), @"│    Loading…    │");
+    insta::allow_duplicates! {
+        insta::assert_snapshot!(frame.lines().find(|l| l.contains("Loading")).unwrap().trim(), @"│    Loading…    │");
+    }
     app.chat_widget.handle_key_event(KeyCode::Enter.into());
     assert!(app.chat_widget.cloud_submission_pending());
     let popup = render_bottom_popup(&app.chat_widget, /*width*/ 80);
@@ -153,8 +155,12 @@ async fn exercise_cloud_navigation(archived: bool) -> Result<()> {
     app.refresh_owned_transcript(tui)?;
     let frame = crate::app::owned_transcript::tests::buffer_text(tui.terminal.previous_buffer());
     let mut lines = frame.lines().map(str::trim);
-    insta::assert_snapshot!(lines.find(|l| l.contains(answers[0])).unwrap(), @"• saved response");
-    insta::assert_snapshot!(lines.find(|l| l.contains(&draft.text)).unwrap(), @"› abc");
+    insta::allow_duplicates! {
+        insta::assert_snapshot!(lines.find(|l| l.contains(answers[0])).unwrap(), @"• saved response");
+    }
+    insta::allow_duplicates! {
+        insta::assert_snapshot!(lines.find(|l| l.contains(&draft.text)).unwrap(), @"› abc");
+    }
 
     let config = toml::from_str("[editor]\nmove_line_start = 'pagedown'")?;
     let keymap = RuntimeKeymap::from_config(&config).unwrap();
@@ -343,8 +349,10 @@ async fn exercise_cloud_navigation(archived: bool) -> Result<()> {
     assert!(!app.chat_widget.cloud_submission_pending());
     assert!(!app.agents_overview.cloud_rows.preparing(key));
     let popup = render_bottom_popup(&app.chat_widget, /*width*/ 80);
-    insta::assert_snapshot!(popup.lines().find(|line| line.contains("sign-in")).unwrap().trim(),
-        @"Cloud sign-in changed. Sign in again and reopen Codex.");
+    insta::allow_duplicates! {
+        insta::assert_snapshot!(popup.lines().find(|line| line.contains("sign-in")).unwrap().trim(),
+            @"Cloud sign-in changed. Sign in again and reopen Codex.");
+    }
     let view = app.agents_overview_view(vec![row], Some(id));
     assert_eq!(view.rows[0].pin_target, None);
     app.toggle_agents_overview_pin(id, /*pinned*/ true, queued, async |_| true);

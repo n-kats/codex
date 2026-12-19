@@ -3609,7 +3609,9 @@ async fn reopen_saved_side_chat(during: DuringOpen) -> Result<()> {
         .lines()
         .filter_map(|row| row.split_once('│').map(|(_, pane)| pane.trim()))
         .find(|row| row.contains("Opening…"));
-    insta::assert_snapshot!(status.expect("opening row"), @"› ◌ Child-only prompt  Opening…");
+    insta::allow_duplicates! {
+        insta::assert_snapshot!(status.expect("opening row"), @"› ◌ Child-only prompt  Opening…");
+    }
     assert_eq!(app.current_displayed_thread_id(), Some(parent));
     // Hold the completed request at the foreground installation boundary. Moving away,
     // cancelling and reselecting the same child must share that request.
@@ -3925,6 +3927,17 @@ async fn reopen_saved_side_chat(during: DuringOpen) -> Result<()> {
         frame.contains("This will remove it from Side chats."),
         "{frame}"
     );
+    let prompt = frame
+        .lines()
+        .find_map(|line| {
+            let pane = line.split_once('│').map_or(line, |(pane, _)| pane).trim();
+            pane.contains("This will remove it from Side chats.")
+                .then_some(pane)
+        })
+        .unwrap_or_else(|| panic!("expected the archive confirmation in {frame}"));
+    insta::allow_duplicates! {
+        insta::assert_snapshot!(prompt, @"This will remove it from Side chats.");
+    }
     for key in [KeyCode::F(5), KeyCode::Char('g')] {
         boxed_future!(app.handle_tui_event(&mut tui, &mut server, TuiEvent::Key(key.into())))
             .await?;
@@ -6295,6 +6308,7 @@ default_permissions = "locked-down"
             summary: None,
             service_tier: None,
             collaboration_mode: None,
+            project_doc_paths: None,
         }
     );
     let cell = match app_event_rx.try_recv() {
@@ -6392,6 +6406,7 @@ async fn update_feature_flags_enabling_guardian_selects_auto_review() -> Result<
             summary: None,
             service_tier: None,
             collaboration_mode: None,
+            project_doc_paths: None,
         })
     );
     let cell = match app_event_rx.try_recv() {
@@ -6485,6 +6500,7 @@ async fn update_feature_flags_disabling_guardian_clears_review_policy_and_restor
             summary: None,
             service_tier: None,
             collaboration_mode: None,
+            project_doc_paths: None,
         })
     );
     let cell = match app_event_rx.try_recv() {
@@ -6564,6 +6580,7 @@ async fn update_feature_flags_enabling_guardian_overrides_explicit_manual_review
             summary: None,
             service_tier: None,
             collaboration_mode: None,
+            project_doc_paths: None,
         })
     );
 
@@ -6622,6 +6639,7 @@ async fn update_feature_flags_disabling_guardian_clears_manual_review_policy_wit
             summary: None,
             service_tier: None,
             collaboration_mode: None,
+            project_doc_paths: None,
         })
     );
     assert!(

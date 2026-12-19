@@ -36,6 +36,7 @@ use codex_utils_cli::ProfileV2Name;
 use codex_utils_cli::SharedCliOptions;
 use std::io::IsTerminal;
 use std::io::Write;
+use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -122,6 +123,10 @@ use codex_protocol::user_input::UserInput;
     override_usage = "codex [OPTIONS] [PROMPT]\n       codex [OPTIONS] <COMMAND> [ARGS]"
 )]
 struct MultitoolCli {
+    /// Enable process-only PSP routing for first-party ChatGPT requests.
+    #[arg(long, global = true, hide = true)]
+    psp: bool,
+
     #[clap(flatten)]
     pub config_overrides: CliConfigOverrides,
 
@@ -137,6 +142,9 @@ struct MultitoolCli {
     #[clap(subcommand)]
     subcommand: Option<Subcommand>,
 }
+
+#[cfg(test)]
+mod custom_tests;
 
 #[derive(Debug, clap::Subcommand)]
 enum Subcommand {
@@ -1156,8 +1164,14 @@ async fn dispatch_cli(
                 .map_err(anyhow::Error::msg)?;
         Ok(())
     };
+    if cli.psp {
+        cli.config_overrides
+            .raw_overrides
+            .push("features.psp=true".to_string());
+    }
     config_override_args::expand_flags(&mut cli)?;
     let MultitoolCli {
+        psp,
         config_overrides: mut root_config_overrides,
         feature_toggles: _,
         remote,
@@ -1172,6 +1186,8 @@ async fn dispatch_cli(
     interactive.daemon_cli_executable = daemon_cli_executable
         .clone()
         .and_then(|path| AbsolutePathBuf::from_absolute_path(path).ok());
+    interactive.psp = psp;
+
     let agents_options = match &subcommand {
         Some(Subcommand::Agents(options)) => Some(options),
         _ => None,
@@ -1203,17 +1219,36 @@ async fn dispatch_cli(
         interactive.no_alt_screen |= options.no_alt_screen;
         interactive.no_daemon |= options.no_daemon;
     }
+    let root_shared = interactive.shared.clone().into_inner();
+    apply_bootstrap_env(&root_shared)?;
+    let root_loader_overrides = loader_overrides_from_shared(&root_shared)?;
     let root_strict_config = interactive.strict_config;
     reject_root_strict_config_for_subcommand(root_strict_config, &subcommand)?;
     if let Some(subcommand) = subcommand.as_ref() {
         profile_v2_for_subcommand(&interactive, subcommand)?;
     }
 
-    let launch_tui = move |mut interactive: TuiCli, remote, auth_token_env, arg0_paths| async move {
+    let launch_tui_loader_overrides = root_loader_overrides.clone();
+    let launch_tui = move |mut interactive: TuiCli,
+                           remote: Option<String>,
+                           auth_token_env: Option<String>,
+                           arg0_paths: Arg0DispatchPaths| {
         interactive.configure_terminal_resume(resume_token);
-        let exit_info =
-            run_interactive_tui(interactive, remote, auth_token_env, arg0_paths).await?;
-        handle_app_exit(exit_info, daemon_cli_executable.as_deref())
+        let loader_overrides = loader_overrides_for_profile(
+            &launch_tui_loader_overrides,
+            interactive.config_profile_v2.as_ref(),
+        );
+        async move {
+            let exit_info = run_interactive_tui(
+                interactive,
+                loader_overrides?,
+                remote,
+                auth_token_env,
+                arg0_paths,
+            )
+            .await?;
+            handle_app_exit(exit_info, daemon_cli_executable.as_deref())
+        }
     };
     let open_agents_overview = matches!(&subcommand, Some(Subcommand::Agents(_)));
     match subcommand {
@@ -1307,6 +1342,7 @@ async fn dispatch_cli(
             exec_cli
                 .shared
                 .inherit_exec_root_options(&interactive.shared);
+            exec_cli.psp = psp;
             exec_cli.strict_config |= root_strict_config;
             prepend_config_flags(
                 &mut exec_cli.config_overrides,
@@ -1334,6 +1370,7 @@ async fn dispatch_cli(
             exec_cli
                 .shared
                 .inherit_exec_root_options(&interactive.shared);
+            exec_cli.psp = psp;
             exec_cli.command = Some(ExecCommand::Review(review_args));
             exec_cli.conversation = conversation;
             exec_cli.trust = trust;
@@ -1352,8 +1389,10 @@ async fn dispatch_cli(
             )?;
             // Propagate any root-level config overrides (e.g. `-c key=value`).
             prepend_config_flags(&mut mcp_cli.config_overrides, root_config_overrides.clone());
-            let loader_overrides =
-                loader_overrides_for_profile(interactive.config_profile_v2.as_ref())?;
+            let loader_overrides = loader_overrides_for_profile(
+                &root_loader_overrides,
+                interactive.config_profile_v2.as_ref(),
+            )?;
             mcp_cli.run(loader_overrides).await?;
         }
         Some(Subcommand::Plugin(plugin_cli)) => {
@@ -1414,7 +1453,7 @@ async fn dispatch_cli(
                 root_remote_auth_token_env.as_deref(),
                 subcommand.as_ref(),
             )?;
-            let loader_overrides = LoaderOverrides::default();
+            let loader_overrides = root_loader_overrides.clone();
             if startup_config.print_startup_config || startup_config.startup_oauth {
                 anyhow::ensure!(
                     subcommand.is_none(),
@@ -1674,6 +1713,8 @@ async fn dispatch_cli(
                 remote_control_cli,
                 arg0_paths.clone(),
                 root_config_overrides,
+                psp,
+                root_loader_overrides.clone(),
             )
             .await?;
         }
@@ -1767,7 +1808,10 @@ async fn dispatch_cli(
             migrate_nfs_db::run(
                 command,
                 root_config_overrides,
-                loader_overrides_for_profile(interactive.config_profile_v2.as_ref())?,
+                loader_overrides_for_profile(
+                    &root_loader_overrides,
+                    interactive.config_profile_v2.as_ref(),
+                )?,
             )
             .await?;
         }
@@ -1901,6 +1945,7 @@ async fn dispatch_cli(
             doctor::run_doctor(
                 doctor_cli,
                 root_config_overrides.clone(),
+                root_loader_overrides.clone(),
                 &interactive,
                 &arg0_paths,
             )
@@ -1941,7 +1986,8 @@ async fn dispatch_cli(
                 command.run()?;
                 return Ok(None);
             }
-            let loader_overrides = loader_overrides_for_profile(config_profile)?;
+            let loader_overrides =
+                loader_overrides_for_profile(&root_loader_overrides, config_profile)?;
             #[cfg(target_os = "macos")]
             codex_cli::run_command_under_seatbelt(
                 sandbox_cli,
@@ -1976,7 +2022,8 @@ async fn dispatch_cli(
                     root_remote_auth_token_env.as_deref(),
                     "debug models",
                 )?;
-                run_debug_models_command(cmd, root_config_overrides).await?;
+                run_debug_models_command(cmd, root_config_overrides, root_loader_overrides.clone())
+                    .await?;
             }
             DebugSubcommand::AppServer(cmd) => {
                 reject_remote_mode_for_subcommand(
@@ -1996,6 +2043,7 @@ async fn dispatch_cli(
                     cmd,
                     root_config_overrides,
                     interactive,
+                    root_loader_overrides.clone(),
                     arg0_paths.clone(),
                 )
                 .await?;
@@ -2014,7 +2062,11 @@ async fn dispatch_cli(
                     root_remote_auth_token_env.as_deref(),
                     "debug clear-memories",
                 )?;
-                run_debug_clear_memories_command(&root_config_overrides).await?;
+                run_debug_clear_memories_command(
+                    &root_config_overrides,
+                    root_loader_overrides.clone(),
+                )
+                .await?;
             }
         },
         Some(Subcommand::Execpolicy(ExecpolicyCommand { sub })) => match sub {
@@ -2043,7 +2095,8 @@ async fn dispatch_cli(
                 "exec-server",
             )?;
             cmd.strict_config |= root_strict_config;
-            cmd.run(&arg0_paths, &root_config_overrides).await?;
+            cmd.run(&arg0_paths, &root_config_overrides, &root_loader_overrides)
+                .await?;
         }
         Some(Subcommand::Features(FeaturesCli { sub })) => match sub {
             FeaturesSubcommand::List => {
@@ -2059,9 +2112,11 @@ async fn dispatch_cli(
                         .push("web_search=\"live\"".to_string());
                 }
 
-                let config =
-                    cloud_config::load_config(&root_config_overrides, LoaderOverrides::default())
-                        .await?;
+                let config = cloud_config::load_config(
+                    &root_config_overrides,
+                    root_loader_overrides.clone(),
+                )
+                .await?;
                 let mut rows = Vec::with_capacity(FEATURES.len());
                 let mut name_width = 0;
                 let mut stage_width = 0;
@@ -2164,32 +2219,67 @@ async fn disable_feature_in_config(feature: &str) -> anyhow::Result<()> {
 }
 
 fn loader_overrides_for_profile(
+    root_loader_overrides: &LoaderOverrides,
     profile_v2: Option<&ProfileV2Name>,
 ) -> anyhow::Result<LoaderOverrides> {
+    let loader_overrides = root_loader_overrides.clone();
     match profile_v2 {
         Some(profile_v2) => {
             let codex_home = find_codex_home()?;
             Ok(loader_overrides_for_profile_at_codex_home(
                 Some(profile_v2),
-                &codex_home,
+                codex_home.as_path(),
+                loader_overrides,
             ))
         }
-        None => Ok(LoaderOverrides::default()),
+        None => Ok(loader_overrides),
     }
 }
 
 fn loader_overrides_for_profile_at_codex_home(
     profile_v2: Option<&ProfileV2Name>,
-    codex_home: &std::path::Path,
+    codex_home: &Path,
+    mut loader_overrides: LoaderOverrides,
 ) -> LoaderOverrides {
-    match profile_v2 {
-        Some(profile_v2) => LoaderOverrides {
-            user_config_path: Some(resolve_profile_v2_config_path(codex_home, profile_v2)),
-            user_config_profile: Some(profile_v2.clone()),
-            ..Default::default()
-        },
-        None => LoaderOverrides::default(),
+    if let Some(profile_v2) = profile_v2 {
+        if loader_overrides.user_config_path.is_none() && !loader_overrides.ignore_user_config {
+            loader_overrides.user_config_path =
+                Some(resolve_profile_v2_config_path(codex_home, profile_v2));
+        }
+        loader_overrides.user_config_profile = Some(profile_v2.clone());
     }
+    loader_overrides
+}
+
+fn loader_overrides_from_shared(shared: &SharedCliOptions) -> anyhow::Result<LoaderOverrides> {
+    let mut loader_overrides = LoaderOverrides::default();
+    if let Some(config_toml_file) = shared.config_toml_file.as_ref() {
+        loader_overrides.user_config_path =
+            Some(AbsolutePathBuf::relative_to_current_dir(config_toml_file)?);
+    }
+    if shared.no_config {
+        loader_overrides.ignore_user_config = true;
+        loader_overrides.ignore_project_config = true;
+        loader_overrides.user_config_profile = None;
+        loader_overrides.user_config_path = None;
+    }
+    Ok(loader_overrides)
+}
+
+fn apply_bootstrap_env(shared: &SharedCliOptions) -> anyhow::Result<()> {
+    if let Some(codex_home) = shared.codex_home.as_ref() {
+        let resolved = AbsolutePathBuf::relative_to_current_dir(codex_home)?;
+        unsafe {
+            std::env::set_var("CODEX_HOME", resolved.as_path());
+        }
+    }
+    if let Some(codex_memory) = shared.codex_memory.as_ref() {
+        let resolved = AbsolutePathBuf::relative_to_current_dir(codex_memory)?;
+        unsafe {
+            std::env::set_var("CODEX_MEMORIES_HOME", resolved.as_path());
+        }
+    }
+    Ok(())
 }
 
 fn maybe_print_under_development_feature_warning(codex_home: &std::path::Path, feature: &str) {
@@ -2224,9 +2314,13 @@ async fn run_debug_prompt_input_command(
     cmd: DebugPromptInputCommand,
     root_config_overrides: CliConfigOverrides,
     interactive: TuiCli,
+    root_loader_overrides: LoaderOverrides,
     arg0_paths: Arg0DispatchPaths,
 ) -> anyhow::Result<()> {
-    let loader_overrides = loader_overrides_for_profile(interactive.config_profile_v2.as_ref())?;
+    let loader_overrides = loader_overrides_for_profile(
+        &root_loader_overrides,
+        interactive.config_profile_v2.as_ref(),
+    )?;
     let shared = interactive.shared.into_inner();
     let mut cli_kv_overrides = root_config_overrides
         .parse_overrides()
@@ -2258,6 +2352,7 @@ async fn run_debug_prompt_input_command(
         show_raw_agent_reasoning: shared.oss.then_some(true),
         ephemeral: Some(true),
         bypass_hook_trust: shared.bypass_hook_trust.then_some(true),
+        project_doc_paths: shared.agents_md,
         additional_writable_roots: shared.add_dir,
         ..Default::default()
     };
@@ -2331,6 +2426,7 @@ async fn run_debug_prompt_input_command(
 async fn run_debug_models_command(
     cmd: DebugModelsCommand,
     root_config_overrides: CliConfigOverrides,
+    root_loader_overrides: LoaderOverrides,
 ) -> anyhow::Result<()> {
     let catalog = if cmd.bundled {
         bundled_models_response()?
@@ -2339,6 +2435,7 @@ async fn run_debug_models_command(
             .parse_overrides()
             .map_err(anyhow::Error::msg)?;
         let config = ConfigBuilder::default()
+            .loader_overrides(root_loader_overrides)
             .cli_overrides(cli_overrides)
             .build()
             .await?;
@@ -2374,11 +2471,13 @@ async fn run_debug_models_command(
 
 async fn run_debug_clear_memories_command(
     root_config_overrides: &CliConfigOverrides,
+    root_loader_overrides: LoaderOverrides,
 ) -> anyhow::Result<()> {
     let cli_kv_overrides = root_config_overrides
         .parse_overrides()
         .map_err(anyhow::Error::msg)?;
     let config = ConfigBuilder::default()
+        .loader_overrides(root_loader_overrides)
         .cli_overrides(cli_kv_overrides)
         .build()
         .await?;
@@ -2626,6 +2725,7 @@ async fn print_app_server_remote_control_output(
 
 async fn run_interactive_tui(
     mut interactive: TuiCli,
+    loader_overrides: LoaderOverrides,
     remote: Option<String>,
     remote_auth_token_env: Option<String>,
     arg0_paths: Arg0DispatchPaths,
@@ -2674,7 +2774,7 @@ async fn run_interactive_tui(
     let result = Box::pin(codex_tui::run_main(
         interactive,
         arg0_paths,
-        codex_config::LoaderOverrides::default(),
+        loader_overrides,
         remote_endpoint,
     ))
     .await;
@@ -2892,6 +2992,7 @@ mod tests {
     fn interactive_tui_future_stays_bounded() {
         let future = run_interactive_tui(
             TuiCli::parse_from(["codex"]),
+            LoaderOverrides::default(),
             /*remote*/ None,
             /*remote_auth_token_env*/ None,
             Arg0DispatchPaths::default(),
@@ -3027,6 +3128,7 @@ enabled = true
     fn finalize_resume_from_args(args: &[&str]) -> TuiCli {
         let cli = MultitoolCli::try_parse_from(args).expect("parse");
         let MultitoolCli {
+            psp: _,
             interactive,
             config_overrides: root_overrides,
             subcommand,
@@ -3060,6 +3162,7 @@ enabled = true
     fn finalize_fork_from_args(args: &[&str]) -> TuiCli {
         let cli = MultitoolCli::try_parse_from(args).expect("parse");
         let MultitoolCli {
+            psp: _,
             interactive,
             config_overrides: root_overrides,
             subcommand,
@@ -3100,6 +3203,7 @@ enabled = true
     fn finalize_archive_from_args(args: &[&str]) -> (String, TuiCli, InteractiveRemoteOptions) {
         let cli = MultitoolCli::try_parse_from(args).expect("parse");
         let MultitoolCli {
+            psp: _,
             interactive,
             config_overrides: root_overrides,
             subcommand,
@@ -3140,8 +3244,11 @@ enabled = true
         let codex_home = tempfile::tempdir()?;
         let profile: ProfileV2Name = "work".parse()?;
 
-        let overrides =
-            loader_overrides_for_profile_at_codex_home(Some(&profile), codex_home.path());
+        let overrides = loader_overrides_for_profile_at_codex_home(
+            Some(&profile),
+            codex_home.path(),
+            LoaderOverrides::default(),
+        );
 
         assert_eq!(
             overrides.user_config_path,
@@ -5075,6 +5182,10 @@ enabled = true
             .to_overrides()
             .expect_err("feature should be rejected")
     }
+
+    #[cfg(test)]
+    #[path = "main_custom_tests.rs"]
+    mod custom_tests;
 }
 
 #[cfg(all(test, unix))]

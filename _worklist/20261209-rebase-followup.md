@@ -1,0 +1,22 @@
+# 2026-12-09 rebase follow-up
+
+- Goal: resolve the current upstream/custom conflicts while preserving required custom behavior.
+- Constraints: no add/stage or commit; use MCP for build and test workflows.
+- Conflict edits are in the worktree; the Git index remains unmerged because nothing was staged.
+- Fixed: CLI/config and code-mode merges; upstream sandbox command layout with `uninstall` separator behavior; bwrap integration; metadata and session API updates; plugin/config custom tests retained in separate files; generated protocol export selected from upstream.
+- Also fixed: stale `drop(guard)`, missing `SamplingRequestResult.worker_self_stop`, and stale test initializers for `McpServerToolConfig` and `client_metadata(bool)`.
+- Follow-up: restored optional cloud-feature boundaries and CLI feature forwarding; focused TUI/exec tests passed with cloud off and on, and the CLI parser test passed.
+- Follow-up: corrected the config-loader custom test to use shared test support; its focused regression passed.
+- Follow-up: restored CLI feature-test imports; focused integration test and MCP `make build` equivalent passed.
+- Follow-up: regenerated the experimental protocol precomputed exports from the current schema; its focused comparison test passed.
+- Follow-up: refreshed the exec-server help snapshot; all 310 `codex-cli` binary tests passed.
+- Passed via MCP: core spawn publication (2), core custom regressions (18), turn metadata (22), plugin custom regressions (6), MCP config serialization (2): 50 tests total.
+- Follow-up verification: the refreshed CLI help snapshot passes all 310 CLI binary tests; Linux sandbox bwrap tests (48) and the sandboxing replay regression also pass.
+- Latest MCP `almost`-equivalent run passed all steps: formatting, Linux sandbox build, and `test-almost`. The focused skill-grant and OTel retry tests also pass with bounded waits aligned to their async work.
+- Full parallel runs exposed skill-grant, network-policy, and multi-agent event timing failures. Their exact tests passed individually, so per rebase rules I reverted timing-only test changes and registered their fully-qualified names in `flaky_test_list.txt`.
+- The next MCP `almost` rerun passed all three steps (formatting, Linux sandbox build, and `test-almost`; exit code 0, 38m41s). It passed the skill-grant, network-policy, multi-agent ownership, and system-proxy browser-login tests. The prior system-proxy failure did not reproduce.
+- Correction per `_docs/custom_notes/rebase_rules/README.md`: full-parallel-only failures that pass by fully-qualified MCP selection belong in root `flaky_test_list.txt`, not in timeout extensions. Reverted the affected timing edits and registered the exact names, including the repository skill-grant and earlier OTel event timeouts; all registered tests passed individually via MCP.
+- The next `almost` run skipped those registered cases and found one more full-run-only timeout: `suite::otel::handle_response_item_records_tool_result_for_function_call` (3,673 passed, 1 failed). Its fully-qualified MCP run passed both before and after adding the exact name to `flaky_test_list.txt`; rerun MCP `almost` with the updated list.
+- That rerun passed the previous cases and found `suite::output_token_replay::output_token_replay_respects_provider_and_preserves_history::enabled_openai` as another event-timeout failure in the parallel run (3,672 passed, 1 failed). Its fully-qualified MCP run passed before and after registration.
+- Final MCP `almost` passed (exit code 0): format, Linux sandbox build, and `test-almost`. All 10 newly registered full-run-only cases passed when run individually through MCP. No add or commit was made.
+- A subsequent `almost` run failed only `suite::dynamic_tool_cancellation::interrupt_completes_cancelled_dynamic_call::handler` (3,671 passed, 1 failed). Its fully-qualified MCP run passed; added that exact name to `flaky_test_list.txt`, then rerun it and `almost` via MCP.

@@ -280,12 +280,13 @@ impl ShellSnapshotCache {
         if purpose == CapturePurpose::Prewarm {
             return Ok(None);
         }
-        let Some((flag, script, env)) = prepared.shell_snapshot_replay_mut(&params.argv) else {
-            return Ok(None);
-        };
         let Ok(snapshot) = snapshot else {
             if let Some(proxy) = proxy {
-                credentials::restore_fallback(script, env, proxy);
+                if let Some((_, script, env)) =
+                    prepared.shell_snapshot_replay_mut(&params.argv, &[])
+                {
+                    credentials::restore_fallback(script, env, proxy);
+                }
             }
             telemetry.shell_snapshot_command(wait, availability, "fallback");
             return Ok(None);
@@ -311,13 +312,28 @@ impl ShellSnapshotCache {
                     );
                     telemetry.shell_snapshot_command(wait, availability, "fallback");
                     if let Some(proxy) = proxy {
-                        credentials::restore_fallback(script, env, proxy);
+                        if let Some((_, script, env)) =
+                            prepared.shell_snapshot_replay_mut(&params.argv, &[])
+                        {
+                            credentials::restore_fallback(script, env, proxy);
+                        }
                     }
                     return Ok(None);
                 }
             }
         } else {
             None
+        };
+
+        let startup_args: &[&str] = match shell_type {
+            ShellType::Bash => &["--norc"],
+            ShellType::Zsh | ShellType::Sh => &[],
+            ShellType::PowerShell | ShellType::Cmd => unreachable!(),
+        };
+        let Some((flag, script, env)) =
+            prepared.shell_snapshot_replay_mut(&params.argv, startup_args)
+        else {
+            return Ok(None);
         };
 
         let request_overrides = params
@@ -345,6 +361,7 @@ impl ShellSnapshotCache {
         }
         apply_exec_metadata(env, params.metadata.as_ref());
         env.retain(|name, _| !shell_environment::is_non_inheritable_env_var(name));
+        let startup_env_restore = defer_shell_startup_environment(env);
 
         let restore = if let Some(reader) = &reader {
             format!(". /dev/fd/{}", reader.as_raw_fd())
@@ -373,7 +390,9 @@ impl ShellSnapshotCache {
                 })
                 .collect::<String>();
             let state_variables = state_variables.join(" ");
-            format!("eval \"unset {state_variables}\n{state_expansion}\"")
+            // `unset` may be a function from the user's startup files. Use the
+            // shell's command builtin so restoring the snapshot cannot invoke it.
+            format!("eval \"command unset {state_variables}\n{state_expansion}\"")
         };
         // Automatic startup files run before the restoration script and could
         // reintroduce environment variables that the snapshot already filtered.
@@ -386,14 +405,13 @@ impl ShellSnapshotCache {
         *flag = shell_flag.to_string();
         *script = if protected {
             format!(
-                "{startup}if ! {restore} >/dev/null 2>&1; then printf 'failed to restore shell snapshot\\n' >&2; exit 1; fi\n{script}"
+                "{startup}{startup_env_restore}if ! {restore} >/dev/null 2>&1; then printf 'failed to restore shell snapshot\\n' >&2; exit 1; fi\n{script}"
             )
         } else {
             format!(
-                "{startup}if ! {restore} >/dev/null; then printf 'failed to restore shell snapshot\\n' >&2; fi\n{script}"
+                "{startup}{startup_env_restore}if ! {restore} >/dev/null; then printf 'failed to restore shell snapshot\\n' >&2; fi\n{script}"
             )
         };
-
         telemetry.shell_snapshot_command(wait, availability, "used");
         Ok(reader)
     }
@@ -648,6 +666,34 @@ fn parse_snapshot(
         file_source: matches!(replay, SnapshotReplay::File),
         environment,
     })
+}
+
+/// Disable shell startup hooks in the launch environment so they cannot rerun
+/// before captured state is restored. Restore the original values in the shell
+/// so the user command receives the same environment after startup.
+fn defer_shell_startup_environment(env: &mut HashMap<String, String>) -> String {
+    let mut restore = String::new();
+    for name in ["BASH_ENV", "ENV"] {
+        let Some(value) = env.get(name).cloned() else {
+            continue;
+        };
+        let mut suffix = 0usize;
+        let hidden_name = loop {
+            let candidate = format!("__CODEX_SHELL_SNAPSHOT_STARTUP_{name}_{suffix}");
+            if !env.contains_key(&candidate) {
+                break candidate;
+            }
+            suffix += 1;
+        };
+        env.insert(hidden_name.clone(), value);
+        // Sandboxed launchers may inherit unspecified variables from their parent.
+        // An empty override suppresses startup-file processing on every backend.
+        env.insert(name.to_string(), String::new());
+        restore.push_str(&format!(
+            "{name}=\"${{{hidden_name}}}\"\nexport {name}\ncommand unset {hidden_name}\n"
+        ));
+    }
+    restore
 }
 
 #[cfg(test)]

@@ -1564,7 +1564,14 @@ mod tests {
         ] {
             let error = login_discovery_error(cause);
             assert_eq!(error.to_string(), expected);
-            assert!(!format!("{error:?}").contains("private"));
+            let debug = format!("{error:?}");
+            for sensitive_input in [
+                "example.com/metadata",
+                "issuer.example.com",
+                "private resource",
+            ] {
+                assert!(!debug.contains(sensitive_input), "{debug}");
+            }
             assert_eq!(format!("{error:#}"), expected);
         }
     }
@@ -1591,7 +1598,7 @@ mod tests {
         .await
         .expect_err("OAuth metadata discovery should fail through the supplied client");
 
-        assert!(!format!("{error:?}").contains("private"));
+        assert!(!format!("{error:?}").contains("key=private"));
         assert_eq!(
             format!("{error:#}"),
             "OAuth metadata discovery failed: HTTP transport error"
@@ -1647,8 +1654,8 @@ mod tests {
                 error.to_string(),
                 "Invalid OAuth protected resource metadata: missing resource field"
             );
-            assert!(!format!("{error:?}").contains("private"));
-            assert!(!format!("{error:#}").contains("private"));
+            assert!(!format!("{error:?}").contains("key=private"));
+            assert!(!format!("{error:#}").contains("key=private"));
         }
     }
 

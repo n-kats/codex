@@ -2,6 +2,10 @@
 
 use std::ffi::OsString;
 use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::Mutex;
+use std::sync::OnceLock;
+use std::sync::Weak;
 use std::time::Duration;
 
 #[cfg(unix)]
@@ -12,7 +16,6 @@ use codex_app_server_protocol::RequestId;
 use codex_config::loader::project_trust_key;
 use codex_state::SqliteConfig;
 use codex_utils_absolute_path::AbsolutePathBuf;
-use codex_utils_cargo_bin::copy_executable;
 use pretty_assertions::assert_eq;
 use serde_json::Value;
 use serde_json::json;
@@ -23,9 +26,40 @@ use tokio::io::BufReader;
 use tokio::net::TcpListener;
 use tokio::time::timeout;
 
+struct StandaloneProgram {
+    _root: TempDir,
+    path: PathBuf,
+}
+
+static SHARED_PROGRAM: OnceLock<Mutex<Weak<StandaloneProgram>>> = OnceLock::new();
+
+fn standalone_program() -> Result<Arc<StandaloneProgram>> {
+    let shared_program = SHARED_PROGRAM.get_or_init(|| Mutex::new(Weak::new()));
+    let mut shared_program = shared_program
+        .lock()
+        .map_err(|_| anyhow::anyhow!("standalone test program lock poisoned"))?;
+    if let Some(program) = shared_program.upgrade() {
+        return Ok(program);
+    }
+
+    let root = TempDir::new()?;
+    let path = root
+        .path()
+        .join(format!("codex{}", std::env::consts::EXE_SUFFIX));
+    let source = codex_utils_cargo_bin::cargo_bin("codex")?;
+    // Use one standalone copy for concurrent fixtures. It stays outside target/
+    // and is never modified while tests execute, avoiding ETXTBSY and duplicate
+    // full-size copies of the CLI binary.
+    std::fs::write(&path, std::fs::read(&source)?)?;
+    std::fs::set_permissions(&path, std::fs::metadata(&source)?.permissions())?;
+    let program = Arc::new(StandaloneProgram { _root: root, path });
+    *shared_program = Arc::downgrade(&program);
+    Ok(program)
+}
+
 struct Fixture {
     root: TempDir,
-    program: PathBuf,
+    program: Arc<StandaloneProgram>,
     workspace: PathBuf,
     home: PathBuf,
     marker: PathBuf,
@@ -37,31 +71,7 @@ impl Fixture {
         let root = TempDir::new()?;
         let home = root.path().join("home");
         std::fs::create_dir(&home)?;
-        // Cargo-built paths deliberately ignore npm provenance. Launch outside
-        // target/ so this fixture also exercises the packaged-install checks.
-        let program = root
-            .path()
-            .join(format!("codex{}", std::env::consts::EXE_SUFFIX));
-        let source = codex_utils_cargo_bin::cargo_bin("codex")?;
-        // Hard-link setup and teardown invalidate other tests' Rosetta translations.
-        #[cfg(all(target_os = "macos", target_arch = "x86_64"))]
-        {
-            copy_executable(&source, &program)?;
-            // Translate the fixture before the timed diagnostic command.
-            anyhow::ensure!(
-                std::process::Command::new(&program)
-                    .env("CODEX_HOME", &home)
-                    .arg("--version")
-                    .output()?
-                    .status
-                    .success(),
-                "failed to prepare diagnostic test executable"
-            );
-        }
-        #[cfg(not(all(target_os = "macos", target_arch = "x86_64")))]
-        if std::fs::hard_link(&source, &program).is_err() {
-            copy_executable(&source, &program)?;
-        }
+        let program = standalone_program()?;
         let workspace = root.path().join("workspace");
         let bin = workspace.join("node_modules/.bin");
         let marker = root.path().join("helper-ran");
@@ -116,7 +126,7 @@ wire_api = "responses"
     }
 
     fn command(&self) -> Result<assert_cmd::Command> {
-        let mut command = assert_cmd::Command::new(&self.program);
+        let mut command = assert_cmd::Command::new(&self.program.path);
         command
             .current_dir(&self.workspace)
             .env("CODEX_HOME", &self.home)
@@ -537,7 +547,7 @@ async fn interactive_tmux_startup_does_not_execute_workspace_helpers() -> Result
         "/test/ghostty".to_string(),
     );
     let spawned = codex_utils_pty::spawn_pty_process(
-        fixture.program.to_str().unwrap(),
+        fixture.program.path.to_str().unwrap(),
         &["--no-daemon".to_string()],
         &fixture.workspace,
         &env,
@@ -637,7 +647,7 @@ async fn feedback_with_logs_does_not_execute_path_helpers() -> Result<()> {
     let package_root = fixture.workspace.join("node_modules/@openai/codex");
     let package_root = package_root.to_string_lossy();
     let mut app_server = TestAppServer::builder()
-        .with_program(&fixture.program)
+        .with_program(&fixture.program.path)
         .with_codex_home(&fixture.home)
         // The CLI does not accept the standalone app-server's test-only flag.
         // Disable plugins through real config; their safety test joins a full sync.

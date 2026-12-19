@@ -95,7 +95,7 @@ class SourceBinariesForTargetTest(unittest.TestCase):
             ["codex-code-mode-host", "codex-exec-server"],
         )
 
-    def test_only_a_source_built_host_requests_the_bazel_pair(self) -> None:
+    def test_source_built_package_binaries_use_codex_release_pair(self) -> None:
         spec = TARGET_SPECS["aarch64-apple-darwin"]
         pair = {"RUSTY_V8_ARCHIVE": "built.a", "RUSTY_V8_SRC_BINDING_PATH": "built.rs"}
         with tempfile.TemporaryDirectory() as directory:
@@ -109,10 +109,14 @@ class SourceBinariesForTargetTest(unittest.TestCase):
                     self.subTest(host=host),
                     patch.dict(
                         os.environ,
-                        {"CARGO_TARGET_DIR": directory, "RUSTY_V8_ARCHIVE": "old.a"},
+                        {
+                            "CARGO_TARGET_DIR": directory,
+                            "RUSTY_V8_ARCHIVE": "old.a",
+                            "V8_FROM_SOURCE": "1",
+                        },
                     ),
                     patch(
-                        "codex_package.cargo.cargo_v8_env",
+                        "codex_package.cargo.resolve_codex_v8_cargo_env",
                         return_value=pair,
                     ) as resolve,
                     patch("codex_package.cargo.subprocess.run") as cargo_run,
@@ -130,13 +134,10 @@ class SourceBinariesForTargetTest(unittest.TestCase):
                         codex_windows_sandbox_setup_bin=None,
                     )
                     env = cargo_run.call_args.kwargs["env"]
-                    if host is None:
-                        resolve.assert_called_once_with(spec.target)
-                        self.assertEqual({key: env[key] for key in pair}, pair)
-                        self.assertEqual(os.environ["RUSTY_V8_ARCHIVE"], "old.a")
-                    else:
-                        resolve.assert_not_called()
-                        self.assertIsNone(env)
+                    resolve.assert_called_once_with(spec)
+                    self.assertEqual({key: env[key] for key in pair}, pair)
+                    self.assertNotIn("V8_FROM_SOURCE", env)
+                    self.assertEqual(os.environ["RUSTY_V8_ARCHIVE"], "old.a")
 
     def test_build_uses_prebuilt_windows_helpers_without_running_cargo(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:

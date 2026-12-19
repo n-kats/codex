@@ -807,7 +807,7 @@ async fn retry_after_cannot_extend_the_poll_budget() -> anyhow::Result<()> {
 }
 
 #[tokio::test]
-async fn poll_rpc_errors_keep_the_code_without_private_details() -> anyhow::Result<()> {
+async fn poll_rpc_errors_keep_the_code_without_sensitive_details() -> anyhow::Result<()> {
     for status in [400, 500] {
         let server = server(|_| json!({"resultType":"complete"})).await;
         Mock::given(body_partial_json(json!({"method":"tasks/get"})))

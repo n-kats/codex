@@ -59,6 +59,9 @@ use super::rmcp_client::remote_aware_stdio_server_bin;
 const SERVER_NAME: &str = "cached_rmcp";
 const NAMESPACE: &str = "mcp__cached_rmcp";
 
+#[path = "mcp_tool_cache_custom_tests.rs"]
+mod custom_tests;
+
 fn user_turn(prompt: &str) -> TurnInputRequest {
     TurnInputRequest::user_input(vec![UserInput::Text {
         text: prompt.to_string(),

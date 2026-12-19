@@ -406,6 +406,10 @@ async fn wait_for_analytics_events(
 }
 
 fn configure_catalog_test(config: &mut Config) {
+    // This suite asserts the warnings emitted by the skills extension. Keep
+    // unrelated startup warnings, including custom user-shell defaults, out
+    // of those exact warning comparisons.
+    config.startup_warnings.clear();
     config.include_skill_instructions = true;
     config
         .features
@@ -4229,7 +4233,8 @@ async fn production_turn_keeps_rebalanced_catalogs_stable_after_compaction_and_r
         .lines()
         .filter(|line| line.starts_with("- exec-"))
         .collect::<Vec<_>>();
-    assert_ne!(expected_line, ready_line);
+    // A smaller catalog budget can leave a truncated cloud line unchanged.
+    assert_ne!(first_developer_text, ready_developer_text);
     assert!(
         EXECUTOR_CATALOG
             .iter()

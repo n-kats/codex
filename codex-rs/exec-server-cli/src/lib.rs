@@ -3,6 +3,7 @@
 
 use clap::CommandFactory;
 use clap::Parser;
+use codex_config::LoaderOverrides;
 use codex_utils_cli::CliConfigOverrides;
 use codex_utils_cli::collect_config_overrides;
 
@@ -33,6 +34,8 @@ pub fn run_standalone() -> anyhow::Result<()> {
         cli.config_overrides
             .legacy_keys()
             .map_err(anyhow::Error::msg)?;
-        cli.command.run(&paths, &cli.config_overrides).await
+        cli.command
+            .run(&paths, &cli.config_overrides, &LoaderOverrides::default())
+            .await
     })
 }

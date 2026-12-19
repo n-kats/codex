@@ -15,7 +15,6 @@ use codex_extension_api::ToolPayload;
 use codex_protocol::models::ContentItem;
 use codex_tools::ToolOutput;
 use codex_utils_absolute_path::test_support::PathBufExt;
-use codex_utils_absolute_path::test_support::PathExt;
 use codex_utils_absolute_path::test_support::test_path_buf;
 use codex_utils_output_truncation::TruncationPolicy;
 use pretty_assertions::assert_eq;
@@ -64,7 +63,7 @@ fn tools_are_not_contributed_when_disabled() {
         version: codex_protocol::MemoryVersion::V1,
         enabled: false,
         dedicated_tools: true,
-        codex_home: test_path_buf("/tmp/codex-home").abs(),
+        memory_root: test_path_buf("/tmp/codex-home/memories").abs(),
     });
 
     assert!(
@@ -82,7 +81,7 @@ fn tools_are_not_contributed_when_dedicated_tools_disabled() {
         version: codex_protocol::MemoryVersion::V1,
         enabled: true,
         dedicated_tools: false,
-        codex_home: test_path_buf("/tmp/codex-home").abs(),
+        memory_root: test_path_buf("/tmp/codex-home/memories").abs(),
     });
 
     assert!(
@@ -100,7 +99,7 @@ fn tools_are_contributed_when_enabled_with_dedicated_tools() {
         version: codex_protocol::MemoryVersion::V1,
         enabled: true,
         dedicated_tools: true,
-        codex_home: test_path_buf("/tmp/codex-home").abs(),
+        memory_root: test_path_buf("/tmp/codex-home/memories").abs(),
     });
 
     let tool_names = extension
@@ -130,7 +129,7 @@ fn install_registers_dedicated_tool_contributor() {
         version: codex_protocol::MemoryVersion::V1,
         enabled: true,
         dedicated_tools: true,
-        codex_home: test_path_buf("/tmp/codex-home").abs(),
+        memory_root: test_path_buf("/tmp/codex-home/memories").abs(),
     });
 
     let tool_names = registry
@@ -191,7 +190,7 @@ async fn prompt_contribution_uses_memory_summary_when_enabled() {
         version: codex_protocol::MemoryVersion::V1,
         enabled: true,
         dedicated_tools: false,
-        codex_home: tempdir.path().abs(),
+        memory_root: memories_dir.abs(),
     });
 
     let fragments = extension

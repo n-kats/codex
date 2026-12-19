@@ -1,3 +1,6 @@
+#[path = "custom_project_docs.rs"]
+mod custom_project_docs;
+
 use super::thread_input::can_accept_direct_input;
 use super::thread_input::ensure_direct_input_allowed;
 use super::*;
@@ -160,6 +163,7 @@ struct ThreadSettingsBuildParams {
     approvals_reviewer: Option<codex_app_server_protocol::ApprovalsReviewer>,
     sandbox_policy: Option<codex_app_server_protocol::SandboxPolicy>,
     permissions: Option<String>,
+    project_doc_paths: Option<Vec<PathBuf>>,
     model: Option<String>,
     service_tier: Option<Option<String>>,
     effort: Option<ReasoningEffort>,
@@ -831,6 +835,7 @@ impl TurnRequestProcessor {
                     approvals_reviewer: params.approvals_reviewer,
                     sandbox_policy: params.sandbox_policy,
                     permissions: params.permissions,
+                    project_doc_paths: None,
                     model: params.model,
                     service_tier: params.service_tier,
                     effort: params.effort,
@@ -1004,6 +1009,7 @@ impl TurnRequestProcessor {
             approvals_reviewer,
             sandbox_policy,
             permissions,
+            project_doc_paths,
             model,
             service_tier,
             effort,
@@ -1021,7 +1027,12 @@ impl TurnRequestProcessor {
         let collaboration_mode =
             collaboration_mode.map(|mode| self.normalize_collaboration_mode(mode));
         let has_environment_override = environment_requests.is_some();
-        let snapshot = if permissions.is_some() {
+        // Relative project doc paths need the thread snapshot to resolve against its cwd.
+        let needs_snapshot = permissions.is_some()
+            || project_doc_paths
+                .as_ref()
+                .is_some_and(|paths| paths.iter().any(|path| !path.is_absolute()));
+        let snapshot = if needs_snapshot {
             Some(thread.config_snapshot().await)
         } else {
             None
@@ -1033,6 +1044,7 @@ impl TurnRequestProcessor {
             || approvals_reviewer.is_some()
             || sandbox_policy.is_some()
             || permissions.is_some()
+            || project_doc_paths.is_some()
             || model.is_some()
             || service_tier.is_some()
             || effort.is_some()
@@ -1040,6 +1052,16 @@ impl TurnRequestProcessor {
             || collaboration_mode.is_some()
             || personality.is_some();
 
+        let project_doc_paths = project_doc_paths
+            .map(|paths| {
+                let base_cwd = environment_requests
+                    .as_ref()
+                    .map(|requests| &requests.legacy_fallback_cwd)
+                    .or_else(|| snapshot.as_ref().map(|snapshot| snapshot.cwd()));
+                custom_project_docs::resolve_paths(paths, base_cwd)
+            })
+            .transpose()
+            .map_err(invalid_request)?;
         let approval_policy =
             approval_policy.map(codex_app_server_protocol::AskForApproval::to_core);
         let approvals_reviewer =
@@ -1166,6 +1188,7 @@ impl TurnRequestProcessor {
                     active_permission_profile: active_permission_profile.clone(),
                     profile_workspace_roots: profile_workspace_roots.clone(),
                     windows_sandbox_level: None,
+                    project_doc_paths: project_doc_paths.clone(),
                     model: model.clone(),
                     effort: effort.clone(),
                     summary,
@@ -1185,6 +1208,7 @@ impl TurnRequestProcessor {
             environments: environment_requests,
             runtime_workspace_roots,
             profile_workspace_roots,
+            project_doc_paths,
             approval_policy,
             approvals_reviewer,
             sandbox_policy,
@@ -1231,6 +1255,7 @@ impl TurnRequestProcessor {
                     approvals_reviewer: params.approvals_reviewer,
                     sandbox_policy: params.sandbox_policy,
                     permissions: params.permissions,
+                    project_doc_paths: params.project_doc_paths,
                     model: params.model,
                     service_tier: params.service_tier,
                     effort: params.effort,

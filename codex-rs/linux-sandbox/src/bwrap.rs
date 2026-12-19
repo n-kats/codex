@@ -1011,6 +1011,7 @@ pub(crate) fn create_filesystem_plan(
         .cloned()
         .collect();
     rootless_unreadable_roots.sort_by_key(|path| path_depth(path));
+    let mut mask_dev_fd = false;
     for unreadable_root in rootless_unreadable_roots {
         // A writable alias normally reaches the already-masked physical bind.
         // A separate read view above it needs the mask at both destinations.
@@ -1029,6 +1030,10 @@ pub(crate) fn create_filesystem_plan(
             .any(|parent| unreadable_paths.contains(parent))
         {
             validate_unreadable_root(&unreadable_root, &allowed_write_paths)?;
+            continue;
+        }
+        if unreadable_root == Path::new("/dev/fd") {
+            mask_dev_fd = true;
             continue;
         }
         mask_denial(&mut sources, &mut bwrap_args, &unreadable_root, writes)?;
@@ -1092,6 +1097,16 @@ pub(crate) fn create_filesystem_plan(
         }
         bwrap_args.mounts.push(Op::Proc.at("/proc"));
         bwrap_args.proc_self_fd_access = ProcAccess::Fresh;
+    }
+    if mask_dev_fd {
+        // Bubblewrap creates /dev/fd as an absolute symlink. Mask its target
+        // after mounting procfs so the new mount cannot hide the denial.
+        mask_denial(
+            &mut sources,
+            &mut bwrap_args,
+            Path::new("/proc/self/fd"),
+            writes,
+        )?;
     }
     // Bubblewrap must finish creating mount points before sealing their backing
     // directories. --remount-ro is nonrecursive, so writable child mounts survive.

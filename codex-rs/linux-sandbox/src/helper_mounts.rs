@@ -196,6 +196,12 @@ impl MountSnapshot {
                 || (matches!(mount.op, Op::Tmpfs(_)) && path != Path::new("/"))
             {
                 target.masked_change = Some((meta.ctime(), meta.ctime_nsec()));
+                // A parent rename can move the mask without changing the hard-linked leaf.
+                for parent in path.ancestors().skip(1) {
+                    let meta = fs::metadata(parent).ok()?;
+                    operations.update(meta.dev().to_le_bytes());
+                    operations.update(meta.ino().to_le_bytes());
+                }
             }
             let expected = match &mount.op {
                 Op::Read(source) => {

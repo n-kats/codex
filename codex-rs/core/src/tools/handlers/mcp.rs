@@ -652,6 +652,10 @@ impl CoreToolRuntime for McpHandler {
         evidence.record(&tool_name, cell_id, &invocation.call_id, items);
     }
 
+    fn waits_for_mcp_tool_completion(&self) -> bool {
+        self.tool_info().wait_for_mcp_tool_completion
+    }
+
     fn telemetry_tags(&self, _invocation: &ToolInvocation) -> ToolTelemetryTags {
         let mut tags = vec![(
             "mcp_server",
@@ -1151,6 +1155,7 @@ mod tests {
         ToolInfo {
             server_key: codex_mcp::McpServerKey::unscoped(server_name),
             supports_parallel_tool_calls: false,
+            wait_for_mcp_tool_completion: false,
             server_origin: None,
             callable_name: tool_name.to_string(),
             callable_namespace: callable_namespace.to_string(),

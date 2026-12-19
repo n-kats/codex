@@ -148,6 +148,10 @@ pub(crate) trait CoreToolRuntime: ToolExecutor<ToolInvocation> {
         )
     }
 
+    fn waits_for_mcp_tool_completion(&self) -> bool {
+        false
+    }
+
     fn telemetry_tags(&self, _invocation: &ToolInvocation) -> ToolTelemetryTags {
         Vec::new()
     }
@@ -794,6 +798,10 @@ impl ToolRegistry {
         Some(tool.exposure != ToolExposure::Hidden && tool.runtime.supports_parallel_tool_calls())
     }
 
+    pub(crate) fn waits_for_mcp_tool_completion(&self, name: &ToolName) -> Option<bool> {
+        self.tool(name)
+            .map(|tool| tool.waits_for_mcp_tool_completion())
+    }
     #[expect(
         clippy::await_holding_invalid_type,
         reason = "tool dispatch must keep active-turn accounting atomic"

@@ -34,11 +34,11 @@ use codex_api::TransportError;
 use codex_api::is_azure_responses_provider;
 use codex_arg0::Arg0DispatchPaths;
 use codex_config::ConfigLoadError;
+use codex_config::LoaderOverrides;
 use codex_config::types::McpServerConfig;
 use codex_config::types::McpServerTransportConfig;
 use codex_core::config::Config;
 use codex_core::config::ConfigOverrides;
-use codex_core::config::LoaderOverrides;
 use codex_core::config::find_codex_home;
 use codex_features::FEATURES;
 use codex_features::Feature;
@@ -333,13 +333,21 @@ impl DoctorCheck {
 pub async fn run_doctor(
     command: DoctorCommand,
     root_config_overrides: CliConfigOverrides,
+    loader_overrides: LoaderOverrides,
     interactive: &TuiCli,
     arg0_paths: &Arg0DispatchPaths,
 ) -> anyhow::Result<()> {
     if let Some(path) = &command.probe_filesystem_path {
         std::process::exit(filesystem_paths::probe_exit_code(path));
     }
-    let report = build_report(&command, root_config_overrides, interactive, arg0_paths).await;
+    let report = build_report(
+        &command,
+        root_config_overrides,
+        loader_overrides,
+        interactive,
+        arg0_paths,
+    )
+    .await;
 
     if command.json {
         println!(
@@ -363,13 +371,20 @@ pub async fn run_doctor(
 async fn build_report(
     command: &DoctorCommand,
     root_config_overrides: CliConfigOverrides,
+    loader_overrides: LoaderOverrides,
     interactive: &TuiCli,
     arg0_paths: &Arg0DispatchPaths,
 ) -> DoctorReport {
     let progress = doctor_progress(command.json);
     if command.network_only {
-        let checks =
-            network::checks(root_config_overrides, interactive, arg0_paths, &progress).await;
+        let checks = network::checks(
+            root_config_overrides,
+            loader_overrides,
+            interactive,
+            arg0_paths,
+            &progress,
+        )
+        .await;
         progress.settle();
         return report_from_checks(checks);
     }
@@ -384,7 +399,13 @@ async fn build_report(
 
     progress.begin("config");
     let config_started = Instant::now();
-    let config_result = load_config(root_config_overrides, interactive, arg0_paths).await;
+    let config_result = load_config(
+        root_config_overrides,
+        loader_overrides,
+        interactive,
+        arg0_paths,
+    )
+    .await;
     let config_duration = config_started.elapsed();
     let cwd = config_result
         .as_ref()
@@ -634,6 +655,7 @@ fn config_load_failure(err: &anyhow::Error) -> DoctorCheck {
 
 async fn load_config(
     mut root_config_overrides: CliConfigOverrides,
+    loader_overrides: LoaderOverrides,
     interactive: &TuiCli,
     arg0_paths: &Arg0DispatchPaths,
 ) -> anyhow::Result<Config> {
@@ -650,7 +672,7 @@ async fn load_config(
 
     let config = crate::cloud_config::config_builder(
         &root_config_overrides,
-        LoaderOverrides::default(),
+        loader_overrides,
         overrides,
         /*resolution*/ None,
     )
@@ -688,6 +710,7 @@ fn config_overrides_from_interactive(
         codex_self_exe: arg0_paths.codex_self_exe.clone(),
         codex_linux_sandbox_exe: arg0_paths.codex_linux_sandbox_exe.clone(),
         show_raw_agent_reasoning: interactive.oss.then_some(true),
+        project_doc_paths: interactive.shared.agents_md.clone(),
         additional_writable_roots: interactive.add_dir.clone(),
         ..Default::default()
     }

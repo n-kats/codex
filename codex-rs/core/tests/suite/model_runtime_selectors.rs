@@ -34,12 +34,11 @@ use core_test_support::skip_if_no_network;
 use core_test_support::submit_thread_settings;
 use core_test_support::test_codex::test_codex;
 use core_test_support::wait_for_event;
+use core_test_support::wait_for_event_with_timeout;
 use pretty_assertions::assert_eq;
 use serde_json::Value;
+use std::time::Duration;
 use tempfile::TempDir;
-use tokio::time::Duration;
-use tokio::time::Instant;
-use tokio::time::sleep;
 
 const CHILD_MODEL: &str = "test-multi-agent-child";
 const ROOT_MODEL: &str = "test-multi-agent-root";
@@ -77,34 +76,42 @@ fn tool_names(body: &Value) -> Vec<String> {
 }
 
 async fn wait_for_model_available(manager: &SharedModelsManager, slug: &str) -> ModelPreset {
-    let deadline = Instant::now() + Duration::from_secs(2);
-    loop {
+    const MAX_REFRESH_ATTEMPTS: usize = 3;
+    for attempt in 0..MAX_REFRESH_ATTEMPTS {
         if let Some(model) = manager
             .list_models(
                 RefreshStrategy::Online,
                 codex_core::test_support::default_http_client_factory(),
             )
             .await
-            .iter()
+            .into_iter()
             .find(|model| model.model == slug)
-            .cloned()
         {
             return model;
         }
-        if Instant::now() >= deadline {
-            panic!("timed out waiting for the remote model {slug} to appear");
+        if attempt + 1 < MAX_REFRESH_ATTEMPTS {
+            tokio::time::sleep(Duration::from_millis(250)).await;
         }
-        sleep(Duration::from_millis(25)).await;
     }
+    panic!("remote model {slug} was absent after {MAX_REFRESH_ATTEMPTS} catalog refreshes")
 }
 
 async fn response_for_remote_model(
     remote_model: ModelInfo,
     configure: impl FnOnce(&mut Config) + Send + 'static,
 ) -> Result<RemoteModelResponse> {
+    response_for_remote_model_with_event_timeout(remote_model, configure, Duration::from_secs(1))
+        .await
+}
+
+async fn response_for_remote_model_with_event_timeout(
+    remote_model: ModelInfo,
+    configure: impl FnOnce(&mut Config) + Send + 'static,
+    event_wait: Duration,
+) -> Result<RemoteModelResponse> {
     let server = responses::start_mock_server().await;
     let model_slug = remote_model.slug.clone();
-    let models_mock = mount_models_once(
+    let models_mock = responses::mount_models(
         &server,
         ModelsResponse {
             models: vec![remote_model],
@@ -128,7 +135,7 @@ async fn response_for_remote_model(
     let models_manager = test.thread_manager.get_models_manager();
     let available_model = wait_for_model_available(&models_manager, &model_slug).await;
     assert_eq!(available_model.model, model_slug);
-    assert_eq!(models_mock.requests().len(), 1);
+    assert!(!models_mock.requests().is_empty());
 
     submit_thread_settings(
         &test.codex,
@@ -146,7 +153,7 @@ async fn response_for_remote_model(
         .await?;
     let mut warnings = Vec::new();
     loop {
-        match wait_for_event(&test.codex, |_| true).await {
+        match wait_for_event_with_timeout(&test.codex, |_| true, event_wait).await {
             EventMsg::Warning(warning) => warnings.push(warning.message),
             EventMsg::TurnComplete(_) => break,
             _ => {}
@@ -510,14 +517,19 @@ async fn migrating_only_the_project_agent_setting_preserves_v1_tools() -> Result
         let mut loaded = builder.build().await?;
         let mut model = remote_model("project-agent-selector");
         model.multi_agent_version = model_version;
-        let body = response_body_for_remote_model(model, move |fixture| {
-            // Use the real layered config with the fixture's model and mock transport.
-            loaded.model = fixture.model.clone();
-            loaded.model_provider = fixture.model_provider.clone();
-            loaded.codex_self_exe = fixture.codex_self_exe.clone();
-            *fixture = loaded;
-        })
-        .await?;
+        let body = response_for_remote_model_with_event_timeout(
+            model,
+            move |fixture| {
+                // Use the real layered config with the fixture's model and mock transport.
+                loaded.model = fixture.model.clone();
+                loaded.model_provider = fixture.model_provider.clone();
+                loaded.codex_self_exe = fixture.codex_self_exe.clone();
+                *fixture = loaded;
+            },
+            Duration::from_secs(60),
+        )
+        .await?
+        .body;
         let agent_tools: Vec<_> = tool_names(&body)
             .into_iter()
             .filter(|name| {

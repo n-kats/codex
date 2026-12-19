@@ -5206,6 +5206,7 @@ dependencies = [
  "regex-lite",
  "rustix 1.1.4",
  "serde_json",
+ "serial_test",
  "tempfile",
  "tokio",
  "tracing",

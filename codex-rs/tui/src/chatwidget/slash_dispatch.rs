@@ -5,6 +5,9 @@
 //! dispatch step and records the staged entry once the command has been handled, so
 //! slash-command recall follows the same submitted-input rule as ordinary text.
 
+#[path = "custom_agents.rs"]
+mod custom_agents;
+
 use super::*;
 use crate::app::WindowsSandboxHost;
 use crate::app_event::ManagedWorktreeMode;
@@ -618,6 +621,12 @@ impl ChatWidget {
             }
             SlashCommand::Skills => {
                 self.open_skills_menu();
+            }
+            SlashCommand::CustomAgents => {
+                self.add_info_message(
+                    custom_agents::CUSTOM_AGENTS_USAGE.to_string(),
+                    Some("Use `clear` to restore automatic AGENTS.md discovery.".to_string()),
+                );
             }
             SlashCommand::Import => {
                 self.app_event_tx
@@ -1255,6 +1264,9 @@ impl ChatWidget {
                     self.app_event_tx.send(AppEvent::ResumeQueuedInput(hold));
                 }
             }
+            SlashCommand::CustomAgents if !trimmed.is_empty() => {
+                self.apply_custom_agents_command(trimmed);
+            }
             SlashCommand::Pets
                 if matches!(
                     args.trim().to_ascii_lowercase().as_str(),
@@ -1470,6 +1482,7 @@ impl ChatWidget {
             | SlashCommand::Rename
             | SlashCommand::Voice
             | SlashCommand::Recap
+            | SlashCommand::CustomAgents
             | SlashCommand::TestApproval => QueueDrain::Continue,
             SlashCommand::Cd => match self.thread_id {
                 Some(thread_id) if self.can_change_working_directory(thread_id) => QueueDrain::Stop,

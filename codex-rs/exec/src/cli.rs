@@ -30,6 +30,10 @@ pub struct Cli {
     #[command(flatten)]
     pub(crate) launch_flags: ExecLaunchFlags,
 
+    /// Process-only PSP routing selected by the parent Codex CLI.
+    #[clap(skip)]
+    pub psp: bool,
+
     /// Action to perform. If omitted, runs a new non-interactive session.
     #[command(subcommand)]
     pub command: Option<Command>,

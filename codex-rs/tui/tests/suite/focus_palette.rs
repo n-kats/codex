@@ -537,6 +537,7 @@ impl PtyCodex {
             .env("OPENAI_API_KEY", "focus-palette-test")
             .env("CODEX_HOME", codex_home.path())
             .env_remove(codex_state::SQLITE_HOME_ENV)
+            .env("RUST_BACKTRACE", "0")
             .stdin(stdin)
             .stdout(stdout)
             .stderr(slave.try_clone()?)
