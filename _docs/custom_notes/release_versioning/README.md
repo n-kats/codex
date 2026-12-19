@@ -20,6 +20,7 @@
 - tarball 名を `custom_codex_{full_version}.tar.gz` にする
 - `codex` と `codex-code-mode-host` を release ビルドし、同じ tarball に同梱する
 - release ビルド時に `codex-rs/Cargo.toml` の `[workspace.package].version` を一時的に `full_version` に差し替え、`env!("CARGO_PKG_VERSION")` に反映させる（ビルド後に復元）
+- リリース案内はインストール、使い方、ファイルの整合性確認に分け、利用者が起動するのは `codex` のみとする。
 - `_release/*_RELEASE.md` の Markdown インラインコードを壊さずに生成し、GitHub Releases へのアップロード案内や本文のコピペ出力は含めない
 
 ## 対象範囲

@@ -146,28 +146,41 @@ cat >"$note_file" <<EOF
 - コミット: ${git_rev}
 - strip 済み: ${strip_used}
 
+## インストール
+
+ダウンロード先で次のコマンドを実行し、専用のディレクトリに展開します。
+
+\`\`\`bash
+mkdir -p "${name}"
+tar -xzf "${name}.tar.gz" -C "${name}"
+\`\`\`
+
+\`codex\` と \`codex-code-mode-host\` は同じディレクトリに置いてください。Codex が必要に応じてホストを自動で起動します。
+ライセンスと著作権表示は同梱の \`LICENSE\` と \`NOTICE\` を参照してください。
+
 ## 使い方
 
-1) ダウンロードした \`tar.gz\` と \`sha256\` を同じフォルダに置く
+作業したいプロジェクトのディレクトリから、展開した \`codex\` を起動します。
+例えば、ダウンロード先が \`~/Downloads\` の場合は次のコマンドを使います。
 
-2) ハッシュ検証:
+\`\`\`bash
+~/Downloads/${name}/codex
+\`\`\`
+
+オプションの一覧は \`~/Downloads/${name}/codex --help\` で確認できます。
+
+## ファイルの整合性確認
+
+展開前に確認する場合は、アーカイブと \`.sha256\` ファイルを同じディレクトリに置き、そこで次のコマンドを実行します。
 
 \`\`\`bash
 sha256sum -c ${name}.tar.gz.sha256
 \`\`\`
 
-期待される sha256:
+期待される SHA-256
 
-\`\`\`
+\`\`\`text
 ${sha_line}
-\`\`\`
-
-3) 展開して実行:
-
-\`\`\`bash
-tar -xzf ${name}.tar.gz
-./codex --help
-./codex-code-mode-host --help
 \`\`\`
 
 EOF
